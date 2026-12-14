@@ -56,6 +56,7 @@ export default function ShopScreen() {
 
   const display = filtered.length > 0 ? filtered : serverRows;
   const visible = display.slice(0, visibleCount);
+  const refreshIds = useMemo(() => visible.map((product) => product.product_id), [visible]);
   const hasMore = display.length > visible.length;
 
   const openProduct = (product: Product) => router.push(`/product/${product.product_id}`);
@@ -65,19 +66,19 @@ export default function ShopScreen() {
       style={styles.screen}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(refreshIds)} />} >
       <TopBar />
       <View style={styles.section}>
         <ScreenTitle title={t('shop_title')} />
         <CategoryChips value={selected} onChange={setSelected} />
-        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh()}>
+        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh(refreshIds)}>
           {t('refresh')}
         </Text>
       </View>
       <View style={styles.section}>
         {status !== 'ready' && products.length === 0 ? (
           status === 'error' ? (
-            <ErrorState message={t('load_error')} onRetry={refresh} />
+            <ErrorState message={t('load_error')} onRetry={() => refresh(refreshIds)} />
           ) : (
             <ActivityIndicator color={colors.primary} style={styles.loader} />
           )

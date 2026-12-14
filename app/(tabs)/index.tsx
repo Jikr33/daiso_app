@@ -58,6 +58,7 @@ export default function HomeScreen() {
 
   const featured = useMemo(() => products.slice(0, 8), [products]);
   const newArrivals = useMemo(() => products.slice(0, 8), [products]);
+  const refreshIds = useMemo(() => featured.map((product) => product.product_id), [featured]);
   const hero = products[0];
   const heroIsFeatured = false;
 
@@ -80,7 +81,7 @@ export default function HomeScreen() {
       style={styles.screen}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(refreshIds)} />} >
       <TopBar />
 
       <View style={[styles.page, { paddingHorizontal: gutter }]}>
@@ -148,7 +149,7 @@ export default function HomeScreen() {
           <ChevronRight size={18} color={colors.neutral400} strokeWidth={2} />
         </Pressable>
 
-        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh()}>
+        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh(refreshIds)}>
           {t('refresh')}
         </Text>
 
@@ -228,7 +229,7 @@ export default function HomeScreen() {
         {status === 'loading' && products.length === 0 ? (
           <ActivityIndicator color={colors.primary} style={styles.loader} />
         ) : status === 'error' && products.length === 0 ? (
-          <ErrorState message={t('load_error')} onRetry={refresh} />
+          <ErrorState message={t('load_error')} onRetry={() => refresh(refreshIds)} />
         ) : (
           <ProductGrid products={newArrivals.slice(0, 4)} onPressProduct={openProduct} />
         )}

@@ -44,6 +44,7 @@ export default function SearchScreen() {
 
   const results = localResults.length > 0 ? localResults : serverRows;
   const visible = results.slice(0, visibleCount);
+  const refreshIds = useMemo(() => visible.map((product) => product.product_id), [visible]);
   const hasMore = results.length > visible.length;
 
   const idle = query.trim().length === 0;
@@ -53,7 +54,7 @@ export default function SearchScreen() {
       style={styles.screen}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(refreshIds)} />} >
       <TopBar />
       <View style={styles.section}>
         <BackLink label={t('back')} onPress={() => router.back()} />
@@ -67,7 +68,7 @@ export default function SearchScreen() {
           }}
           placeholder={t('search_placeholder')}
         />
-        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh()}>
+        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh(refreshIds)}>
           {t('refresh')}
         </Text>
       </View>
@@ -76,7 +77,7 @@ export default function SearchScreen() {
           <Text style={styles.hint}>{t('search_hint')}</Text>
         ) : status !== 'ready' && products.length === 0 ? (
           status === 'error' ? (
-            <ErrorState message={t('load_error')} onRetry={refresh} />
+            <ErrorState message={t('load_error')} onRetry={() => refresh(refreshIds)} />
           ) : (
             <ActivityIndicator color={colors.primary} style={styles.loader} />
           )

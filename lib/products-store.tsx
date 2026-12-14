@@ -45,7 +45,7 @@ type RowTuple = [
   number | null,
 ];
 
-type ChunkEntry = { fetchedAt: string; lastProductId: string | null; rows: RowTuple[] };
+type ChunkEntry = { fetchedAt: string; lastProductId: string | null; revalidatedAt?: string; rows: RowTuple[] };
 
 type Ledger = {
   version: 1;
@@ -233,17 +233,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       let target = all[0] ?? 0;
       if (ledger.lastChunk !== null && target === ledger.lastChunk && all.length > 1) target = all[1];
 
-      if (visibleProductIds && visibleProductIds.length > 0) {
-        const wanted = visibleProductIds[0];
-        const containing = Object.entries(ledger.chunks).find(([, entry]) =>
-          entry.rows.some((row) => row[0] === wanted),
-        );
-        if (containing) {
-          const index = Number(containing[0]);
-          if (index !== ledger.lastChunk) target = index;
-        }
-      }
-
       passCounter += 1;
       if (__DEV__) console.log(`[catalog] pass #${passCounter} chunk ${target}`);
       setRefreshing(true);
@@ -351,11 +340,33 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const refresh = useCallback(
-    (visibleProductIds?: string[]) => {
-      void syncChunk(visibleProductIds);
+  const revalidateVisible = useCallback(
+    (visibleProductIds: string[]) => {
+      const ledger = ledgerRef.current;
+      let touched = false;
+      for (const id of visibleProductIds) {
+        const entry = Object.values(ledger.chunks).find((chunk) =>
+          chunk.rows.some((row) => row[0] === id),
+        );
+        if (entry) {
+          entry.revalidatedAt = new Date().toISOString();
+          touched = true;
+        }
+      }
+      if (touched) {
+        void persist();
+        publish();
+      }
     },
-    [syncChunk],
+    [persist, publish],
+  );
+
+  const refresh = useCallback(
+    async (visibleProductIds?: string[]) => {
+      await syncChunk();
+      revalidateVisible(visibleProductIds ?? []);
+    },
+    [syncChunk, revalidateVisible],
   );
 
   const queryServer = useCallback(async (query: { search?: string; category?: string | null }) => {
