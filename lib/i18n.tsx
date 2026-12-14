@@ -107,6 +107,8 @@ const strings = {
     err_invalid_fulfillment: 'Please choose pickup or delivery.',
     err_generic: 'Something went wrong. Please try again.',
     err_shipping_unavailable: 'Delivery fee is not available yet. Please choose store pickup or try again later.',
+    err_shipping_not_configured: 'Shipping fee is not configured yet. Please contact the store.',
+    err_payment_not_configured: 'Payment details are not configured yet. Please contact the store.',
 
     confirm_thanks: 'Thank you for shopping with Daiso Mall.',
     confirm_number_label: 'Order number',
@@ -444,6 +446,8 @@ const strings = {
     err_invalid_fulfillment: 'Дэлгүүрээс авах эсвэл хүргэлтийг сонгоно уу.',
     err_generic: 'Алдаа гарлаа. Дахин оролдоно уу.',
     err_shipping_unavailable: 'Хүргэлтийн хөлс одоогоор боломжгүй байна. Дэлгүүрээс авахыг сонгоно уу эсвэл дараа дахин оролдоно уу.',
+    err_shipping_not_configured: 'Хүргэлтийн хөлс одоогоор тохируулаагүй байна. Дэлгүүрээй холбогдоно уу.',
+    err_payment_not_configured: 'Төлбөрийн тодорхойлолт одоогоор тохируулаагүй байна. Дэлгүүрээй холбогдоно уу.',
 
     confirm_thanks: 'Daiso Mall-аас худалдан авсанд баярлалаа.',
     confirm_number_label: 'Захиалгын дугаар',

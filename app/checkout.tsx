@@ -52,6 +52,7 @@ export default function CheckoutScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [rates, setRates] = useState<ShippingRate[]>([]);
   const [ratesFailed, setRatesFailed] = useState(false);
+  const [shippingUnavailable, setShippingUnavailable] = useState(false);
   const seededRef = useRef(false);
 
   useEffect(() => {
@@ -73,10 +74,12 @@ export default function CheckoutScreen() {
       }
     }
     fetchShippingRates().then((result) => {
-      if (result.error !== null) {
+      if (result.error !== null || (result.data ?? []).length === 0) {
         setRatesFailed(true);
+        setShippingUnavailable(true);
         return;
       }
+      setShippingUnavailable(false);
       setRates(result.data);
     });
   }, [profile]);
@@ -137,9 +140,15 @@ export default function CheckoutScreen() {
     const nextErrors = validate();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    if (fulfillment === 'delivery' && freightType !== null && shippingFee === null) {
-      setServerError('err_shipping_unavailable');
-      return;
+    if (fulfillment === 'delivery') {
+      if (shippingUnavailable) {
+        setServerError('err_shipping_not_configured');
+        return;
+      }
+      if (freightType !== null && shippingFee === null) {
+        setServerError('err_shipping_unavailable');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -278,7 +287,11 @@ export default function CheckoutScreen() {
                     );
                   })}
                 </View>
-                {ratesFailed ? <Text style={styles.error}>{t('load_error')}</Text> : null}
+                {shippingUnavailable ? (
+                  <Text style={styles.error}>{t('err_shipping_not_configured')}</Text>
+                ) : ratesFailed ? (
+                  <Text style={styles.error}>{t('load_error')}</Text>
+                ) : null}
                 {errors.freight ? <Text style={styles.error}>{t(errors.freight)}</Text> : null}
               </>
             )}
@@ -299,9 +312,11 @@ export default function CheckoutScreen() {
               <Text style={styles.summaryValue}>
                 {fulfillment === 'pickup'
                   ? t('checkout_shipping_pickup')
-                  : shippingFee === null
-                    ? t('checkout_fee_tbc')
-                    : formatMnt(shippingFee)}
+                  : shippingUnavailable
+                    ? t('err_shipping_not_configured')
+                    : shippingFee === null
+                      ? t('checkout_fee_tbc')
+                      : formatMnt(shippingFee)}
               </Text>
             </View>
             <View style={styles.divider} />
@@ -311,7 +326,9 @@ export default function CheckoutScreen() {
             </View>
             {fulfillment === 'delivery' && shippingFee === null ? (
               <Text style={freightType !== null ? styles.error : styles.note}>
-                {t(freightType !== null ? 'err_shipping_unavailable' : 'checkout_shipping_tbc')}
+                {shippingUnavailable
+                  ? t('err_shipping_not_configured')
+                  : t(freightType !== null ? 'err_shipping_unavailable' : 'checkout_shipping_tbc')}
               </Text>
             ) : null}
             {serverError ? <Text style={styles.error}>{t(serverError)}</Text> : null}
@@ -323,7 +340,8 @@ export default function CheckoutScreen() {
               disabled={
                 lines.length === 0 ||
                 !priceReady ||
-                (fulfillment === 'delivery' && freightType !== null && shippingFee === null)
+                (fulfillment === 'delivery' &&
+                  (shippingUnavailable || (freightType !== null && shippingFee === null)))
               }
             />
             <Text style={styles.note}>{t('checkout_payment_note')}</Text>

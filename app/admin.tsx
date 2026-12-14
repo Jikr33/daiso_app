@@ -231,6 +231,7 @@ function ShippingPanel() {
   const [feeInputs, setFeeInputs] = useState<Record<string, string>>({});
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
+  const [notConfigured, setNotConfigured] = useState(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -238,13 +239,13 @@ function ShippingPanel() {
       fetchShippingRates(),
       fetchPaymentSettings(),
     ]);
-    if (ratesResult.error || ratesResult.data === null || settingsResult.error || settingsResult.data === null) {
-      return setState('error');
-    }
-    setRates(ratesResult.data);
-    setSettings(settingsResult.data);
+    const ratesMissing = ratesResult.error !== null || (ratesResult.data ?? []).length === 0;
+    const settingsMissing = settingsResult.error !== null || Object.keys(settingsResult.data ?? {}).length === 0;
+    setNotConfigured(ratesMissing || settingsMissing);
+    setRates(ratesResult.data ?? []);
+    setSettings(settingsResult.data ?? {});
     setFeeInputs(
-      Object.fromEntries(ratesResult.data.map((rate) => [rate.freight_type, rate.fee_mnt === null ? '' : String(rate.fee_mnt)])),
+      Object.fromEntries((ratesResult.data ?? []).map((rate) => [rate.freight_type, rate.fee_mnt === null ? '' : String(rate.fee_mnt)])),
     );
     setState('ready');
   }, []);
@@ -272,6 +273,12 @@ function ShippingPanel() {
 
   return (
     <View style={styles.stack}>
+      {notConfigured && (
+        <>
+          <Text style={styles.error}>{t('err_shipping_not_configured')}</Text>
+          <Text style={styles.error}>{t('err_payment_not_configured')}</Text>
+        </>
+      )}
       {(['land', 'air'] as const).map((freightType) => (
         <View key={freightType} style={styles.card}>
           <Text style={styles.orderNumber}>{freightType === 'land' ? t('checkout_land') : t('checkout_air')}</Text>

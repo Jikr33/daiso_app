@@ -35,10 +35,23 @@ export function invalidatePaymentSettings(): void {
   paymentSettingsCache = null;
 }
 
+const RELATION_MISSING = /could not find the table|PGRST205|relation .* does not exist/i;
+
+function isRelationMissing(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return RELATION_MISSING.test(message);
+}
+
 export async function fetchShippingRates(): Promise<ApiResult<ShippingRate[]>> {
   if (shippingRatesCache) return { data: shippingRatesCache, error: null };
   const { data, error } = await supabase.from('shipping_rates').select('*');
-  if (error) return { data: null, error: CATALOG_ERROR };
+  if (error) {
+    if (isRelationMissing(error)) {
+      shippingRatesCache = [];
+      return { data: [], error: null };
+    }
+    return { data: null, error: CATALOG_ERROR };
+  }
   shippingRatesCache = (data ?? []) as ShippingRate[];
   return { data: shippingRatesCache, error: null };
 }
@@ -46,7 +59,13 @@ export async function fetchShippingRates(): Promise<ApiResult<ShippingRate[]>> {
 export async function fetchPaymentSettings(): Promise<ApiResult<Record<string, string>>> {
   if (paymentSettingsCache) return { data: paymentSettingsCache, error: null };
   const { data, error } = await supabase.from('payment_settings').select('key, value');
-  if (error) return { data: null, error: CATALOG_ERROR };
+  if (error) {
+    if (isRelationMissing(error)) {
+      paymentSettingsCache = {};
+      return { data: {}, error: null };
+    }
+    return { data: null, error: CATALOG_ERROR };
+  }
   const settings: Record<string, string> = {};
   for (const row of (data ?? []) as { key: string; value: string }[]) {
     settings[row.key] = row.value;

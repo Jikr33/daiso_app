@@ -57,6 +57,7 @@ export default function PaymentScreen() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [error, setError] = useState<TranslationKey | null>(null);
+  const [settingsUnavailable, setSettingsUnavailable] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -69,7 +70,9 @@ export default function PaymentScreen() {
       setState({ status: 'error' });
       return;
     }
-    setSettings(settingsResult.data ?? {});
+    const settingsData = settingsResult.data ?? {};
+    setSettings(settingsData);
+    setSettingsUnavailable(settingsResult.error !== null || Object.keys(settingsData).length === 0);
     setState(orderResult.data ? { status: 'ready', order: orderResult.data } : { status: 'missing' });
   }, [orderNumber, phone]);
 
@@ -179,6 +182,12 @@ export default function PaymentScreen() {
           </View>
           <Text style={styles.note}>{t('payment_amount_note')}</Text>
         </Card>
+
+        {settingsUnavailable ? (
+          <Card style={styles.noticeCard}>
+            <Text style={styles.error}>{t('err_payment_not_configured')}</Text>
+          </Card>
+        ) : null}
 
         <Text style={styles.groupLabel}>{t('payment_method_label')}</Text>
 
@@ -399,6 +408,10 @@ const styles = StyleSheet.create({
   comingSoonBody: {
     ...typography.bodySmall,
     color: colors.neutral700,
+  },
+  noticeCard: {
+    marginVertical: spacing.sm,
+    backgroundColor: colors.errorTint,
   },
   error: {
     ...typography.label,
