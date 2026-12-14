@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProductImage } from '@/components/ProductImage';
+import { useCatalog } from '@/lib/products-store';
+import { inStock, priceMnt } from '@/lib/catalog';
 import { useLanguage } from '@/lib/i18n';
 import { formatMnt } from '@/lib/format';
 import { colors, radius, shadows, spacing, typography } from '@/constants/theme';
@@ -11,13 +13,14 @@ type ProductCardProps = {
 };
 
 export function ProductCard({ product, onPress }: ProductCardProps) {
-  const { language, t } = useLanguage();
-  const name = language === 'mn' ? product.name_mn : product.name_en;
+  const { t } = useLanguage();
+  const { rate, rateStatus } = useCatalog();
+  const available = inStock(product);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={name}
+      accessibilityLabel={product.name}
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.card,
@@ -25,8 +28,8 @@ export function ProductCard({ product, onPress }: ProductCardProps) {
         pressed && styles.cardPressed,
       ]}>
       <View style={styles.imageWrap}>
-        <ProductImage category={product.category} imageUrl={product.image_url} />
-        {!product.in_stock && (
+        <ProductImage category={product.categoryLargeCd} imageUrl={product.image} />
+        {!available && (
           <View style={styles.soldOutBadge}>
             <Text style={styles.soldOutText}>{t('out_of_stock')}</Text>
           </View>
@@ -34,9 +37,15 @@ export function ProductCard({ product, onPress }: ProductCardProps) {
       </View>
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={2}>
-          {name}
+          {product.name}
         </Text>
-        <Text style={styles.price}>{formatMnt(product.price_mnt)}</Text>
+        <Text style={styles.price}>
+          {rateStatus === 'ready'
+            ? formatMnt(priceMnt(product, rate ?? 0))
+            : rateStatus === 'loading'
+              ? t('price_loading')
+              : t('price_unavailable')}
+        </Text>
       </View>
     </Pressable>
   );

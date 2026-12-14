@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { ProductPlaceholder } from '@/components/ProductPlaceholder';
-import type { Category } from '@/lib/types';
 
 type ProductImageProps = {
-  category: Category;
+  category?: string | null;
   imageUrl?: string | null;
   compact?: boolean;
 };

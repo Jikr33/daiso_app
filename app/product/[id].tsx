@@ -6,18 +6,13 @@ import { ErrorState } from '@/components/ErrorState';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ProductImage } from '@/components/ProductImage';
 import { QuantityStepper } from '@/components/QuantityStepper';
-import { fetchProductById } from '@/lib/api';
+import { useCatalog } from '@/lib/products-store';
+import { categoryLabel, inStock, priceMnt } from '@/lib/catalog';
 import { useCart } from '@/lib/cart';
 import { formatMnt } from '@/lib/format';
 import { useLanguage } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import type { Product } from '@/lib/types';
-
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'missing' }
-  | { status: 'ready'; product: Product };
 
 export default function ProductScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,27 +20,57 @@ export default function ProductScreen() {
   const { t, language } = useLanguage();
   const { width } = useWindowDimensions();
   const { addItem } = useCart();
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const { products, status, rate, rateStatus, refresh, fetchOne, coverageComplete } = useCatalog();
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const [remote, setRemote] = useState<Product | null>(null);
 
-  const load = useCallback(async () => {
-    setState({ status: 'loading' });
-    const result = await fetchProductById(id);
-    if (result.error) {
-      setState({ status: 'error' });
-      return;
-    }
-    setState(result.data ? { status: 'ready', product: result.data } : { status: 'missing' });
+  // New product in the same screen: reset the local selection state.
+  useEffect(() => {
+    setQuantity(1);
+    setAdded(false);
   }, [id]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+  const retry = useCallback(() => refresh(), [refresh]);
   const wide = width >= 800;
+  const localProduct = products.find((candidate) => candidate.product_id === id);
 
-  if (state.status === 'loading') {
+  // Partial cache: one single-row fetch only when the product is not local.
+  useEffect(() => {
+    setRemote(null);
+    if (localProduct || coverageComplete || status === 'error') return;
+    let active = true;
+    fetchOne(id).then((row) => {
+      if (active) setRemote(row);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, localProduct, coverageComplete, status, fetchOne]);
+
+  const product = localProduct ?? remote;
+
+  if (!product) {
+    if (status === 'error') {
+      return (
+        <View style={styles.page}>
+          <View style={styles.topPad}>
+            <BackLink label={t('back')} onPress={() => router.back()} />
+          </View>
+          <ErrorState message={t('load_error')} onRetry={retry} />
+        </View>
+      );
+    }
+    if (status === 'ready') {
+      return (
+        <View style={styles.page}>
+          <View style={styles.topPad}>
+            <BackLink label={t('back')} onPress={() => router.back()} />
+          </View>
+          <Text style={styles.missing}>{t('product_not_found')}</Text>
+        </View>
+      );
+    }
     return (
       <View style={styles.centered}>
         <ActivityIndicator color={colors.primary} />
@@ -53,34 +78,10 @@ export default function ProductScreen() {
     );
   }
 
-  if (state.status === 'error') {
-    return (
-      <View style={styles.page}>
-        <View style={styles.topPad}>
-          <BackLink label={t('back')} onPress={() => router.back()} />
-        </View>
-        <ErrorState message={t('load_error')} onRetry={load} />
-      </View>
-    );
-  }
-
-  if (state.status === 'missing') {
-    return (
-      <View style={styles.page}>
-        <View style={styles.topPad}>
-          <BackLink label={t('back')} onPress={() => router.back()} />
-        </View>
-        <Text style={styles.missing}>{t('product_not_found')}</Text>
-      </View>
-    );
-  }
-
-  const { product } = state;
-  const name = language === 'mn' ? product.name_mn : product.name_en;
-  const description = language === 'mn' ? product.description_mn : product.description_en;
+  const available = inStock(product);
 
   const handleAdd = () => {
-    addItem(product.id, quantity);
+    addItem(product.product_id, quantity);
     setAdded(true);
   };
 
@@ -92,22 +93,28 @@ export default function ProductScreen() {
 
       <View style={[styles.layout, wide && styles.layoutWide]}>
         <View style={[styles.imageWrap, wide && styles.imageWrapWide]}>
-          <ProductImage category={product.category} imageUrl={product.image_url} />
+          <ProductImage category={product.categoryLargeCd} imageUrl={product.image} />
         </View>
 
         <View style={[styles.details, wide && styles.detailsWide]}>
-          <Text style={styles.name}>{name}</Text>
-          <Text style={styles.price}>{formatMnt(product.price_mnt)}</Text>
-          <View style={[styles.stockPill, product.in_stock ? styles.stockIn : styles.stockOut]}>
-            <Text style={[styles.stockText, product.in_stock ? styles.stockTextIn : styles.stockTextOut]}>
-              {product.in_stock ? t('in_stock') : t('out_of_stock')}
+          <Text style={styles.name}>{product.name}</Text>
+          <Text style={styles.price}>
+            {rateStatus === 'ready'
+              ? formatMnt(priceMnt(product, rate ?? 0))
+              : rateStatus === 'loading'
+                ? t('price_loading')
+                : t('price_unavailable')}
+          </Text>
+          <View style={[styles.stockPill, available ? styles.stockIn : styles.stockOut]}>
+            <Text style={[styles.stockText, available ? styles.stockTextIn : styles.stockTextOut]}>
+              {available ? t('in_stock') : t('out_of_stock')}
             </Text>
           </View>
 
-          <Text style={styles.sectionLabel}>{t('description')}</Text>
-          <Text style={styles.description}>{description}</Text>
+          <Text style={styles.sectionLabel}>{t('category')}</Text>
+          <Text style={styles.description}>{categoryLabel(product.categoryLargeCd ?? '', language)}</Text>
 
-          {product.in_stock ? (
+          {available ? (
             <>
               <Text style={styles.sectionLabel}>{t('quantity')}</Text>
               <QuantityStepper label={t('quantity')} value={quantity} onChange={setQuantity} />

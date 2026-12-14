@@ -1,17 +1,19 @@
-export type Category = 'kitchen' | 'stationery' | 'beauty' | 'home' | 'toys';
+export type Category = string;
 
 export type Product = {
   id: string;
-  slug: string;
-  category: Category;
-  name_en: string;
-  name_mn: string;
-  description_en: string;
-  description_mn: string;
-  price_mnt: number;
-  image_url: string;
-  in_stock: boolean;
-  is_featured: boolean;
+  product_id: string;
+  name: string;
+  price: number;
+  image: string | null;
+  sold_out: number | null;
+  categoryLargeCd: string | null;
+  isNew: number | null;
+  pickupAvailable: number | null;
+  onlyPickup: number | null;
+  deliveryPds: number | null;
+  deliveryPickup: number | null;
+  deliveryMass: number | null;
 };
 
 export type FreightType = 'land' | 'air';
@@ -37,10 +39,14 @@ export type PlacedOrder = {
 };
 
 export type OrderItemView = {
-  name_en: string;
-  name_mn: string;
+  product_id: string;
+  name: string;
+  image: string | null;
+  unit_price_krw: number;
   unit_price_mnt: number;
   quantity: number;
+  line_total_krw: number;
+  line_total_mnt: number;
 };
 
 export type OrderDetails = {
@@ -65,10 +71,11 @@ export type Profile = {
 };
 
 export type MyOrderItem = {
-  product_name_en: string;
-  product_name_mn: string;
+  product_name: string;
+  image_url: string | null;
   unit_price_mnt: number;
   quantity: number;
+  line_total_mnt: number;
 };
 
 export type MyOrder = {

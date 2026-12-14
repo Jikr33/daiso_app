@@ -7,26 +7,23 @@ import { ScreenTitle, TopBar } from '@/components/ScreenHeader';
 import { useAuth, signInWithEmail, signOut } from '@/lib/auth';
 import {
   checkIsAdmin,
-  createProduct,
   fetchAdminOrders,
   fetchSupportRequests,
   updateOrderStatus,
   updatePaymentSetting,
-  updateProduct,
   updateShippingRate,
   type AdminOrder,
-  type ProductInput,
 } from '@/lib/admin-api';
-import { fetchProducts, fetchShippingRates } from '@/lib/api';
+import { fetchPaymentSettings, fetchShippingRates } from '@/lib/api';
+import { useCatalog } from '@/lib/products-store';
+import { PAGE_SIZE, inStock, priceMnt } from '@/lib/catalog';
 import { formatMnt } from '@/lib/format';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
 import { statusTranslationKey } from '@/lib/order-status';
 import { colors, fonts, radius, spacing } from '@/constants/theme';
-import type { Category, Product, ShippingRate } from '@/lib/types';
+import type { ShippingRate } from '@/lib/types';
 
 const NEXT_STATUSES = ['paid', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled'] as const;
-
-const CATEGORY_VALUES: Category[] = ['kitchen', 'stationery', 'beauty', 'home', 'toys'];
 
 type Tab = 'orders' | 'products' | 'shipping' | 'support';
 
@@ -164,7 +161,7 @@ function OrdersPanel() {
           </Text>
           {order.order_items.map((item, index) => (
             <Text key={index} style={styles.item}>
-              {item.product_name_en} x{item.quantity}
+              {item.product_name} x{item.quantity}
             </Text>
           ))}
           <View style={styles.statusRow}>
@@ -188,116 +185,41 @@ function OrdersPanel() {
 
 function ProductsPanel() {
   const { t } = useLanguage();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [showNew, setShowNew] = useState(false);
+  const { products, status, rate, rateStatus, refresh } = useCatalog();
 
-  const load = useCallback(async () => {
-    setState('loading');
-    const result = await fetchProducts();
-    if (result.error || result.data === null) return setState('error');
-    setProducts(result.data);
-    setState('ready');
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const toggle = async (product: Product, field: 'in_stock' | 'is_featured') => {
-    const result = await updateProduct(product.id, {
-      price_mnt: product.price_mnt,
-      in_stock: field === 'in_stock' ? !product.in_stock : product.in_stock,
-      is_featured: field === 'is_featured' ? !product.is_featured : product.is_featured,
-    });
-    if (!result.error) load();
-  };
-
-  if (state === 'loading') return <ActivityIndicator color={colors.primary} style={styles.loader} />;
-  if (state === 'error') return <Text style={styles.error}>{t('load_error')}</Text>;
+  if (status !== 'ready' && products.length === 0) {
+    return status === 'error' ? (
+      <Text style={styles.error} onPress={() => refresh()}>
+        {t('load_error')}
+      </Text>
+    ) : (
+      <ActivityIndicator color={colors.primary} style={styles.loader} />
+    );
+  }
 
   return (
     <View style={styles.stack}>
-      <PrimaryButton label={showNew ? t('admin_new_hide') : t('admin_new_product')} onPress={() => setShowNew(!showNew)} variant="outline" />
-      {showNew ? <NewProductForm onCreated={() => { setShowNew(false); load(); }} /> : null}
-      {products.map((product) => (
-        <View key={product.id} style={styles.card}>
-          <Text style={styles.orderNumber}>{languageName(product)}</Text>
-          <Text style={styles.meta}>{formatMnt(product.price_mnt)}</Text>
+      <Text style={styles.muted}>{t('admin_catalog_readonly')}</Text>
+      {products.slice(0, PAGE_SIZE).map((product) => (
+        <View key={product.product_id} style={styles.card}>
+          <Text style={styles.orderNumber}>{product.name}</Text>
+          <Text style={styles.meta}>
+            {rateStatus === 'ready'
+              ? `${formatMnt(priceMnt(product, rate ?? 0))} · ${formatMnt(product.price)} KRW`
+              : rateStatus === 'loading'
+                ? t('price_loading')
+                : t('price_unavailable')}
+            {` · ${product.product_id}`}
+          </Text>
           <View style={styles.statusRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => toggle(product, 'in_stock')}
-              style={[styles.statusChip, product.in_stock && styles.statusChipActive]}>
-              <Text style={[styles.statusChipText, product.in_stock && styles.statusChipTextActive]}>
-                {product.in_stock ? t('in_stock') : t('out_of_stock')}
+            <View style={[styles.statusChip, inStock(product) && styles.statusChipActive]}>
+              <Text style={[styles.statusChipText, inStock(product) && styles.statusChipTextActive]}>
+                {inStock(product) ? t('in_stock') : t('out_of_stock')}
               </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => toggle(product, 'is_featured')}
-              style={[styles.statusChip, product.is_featured && styles.statusChipActive]}>
-              <Text style={[styles.statusChipText, product.is_featured && styles.statusChipTextActive]}>
-                {t('home_featured')}
-              </Text>
-            </Pressable>
+            </View>
           </View>
         </View>
       ))}
-    </View>
-  );
-}
-
-function languageName(product: Product): string {
-  return product.name_en;
-}
-
-function NewProductForm({ onCreated }: { onCreated: () => void }) {
-  const { t } = useLanguage();
-  const [form, setForm] = useState<ProductInput>({
-    name_en: '',
-    name_mn: '',
-    category: 'kitchen',
-    price_mnt: 0,
-    in_stock: true,
-    is_featured: false,
-  });
-  const [error, setError] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const submit = async () => {
-    setError(false);
-    if (form.name_en.trim().length === 0 || form.name_mn.trim().length === 0 || form.price_mnt <= 0) {
-      setError(true);
-      return;
-    }
-    setSaving(true);
-    const result = await createProduct({
-      ...form,
-      name_en: form.name_en.trim(),
-      name_mn: form.name_mn.trim(),
-    });
-    setSaving(false);
-    if (!result.error) onCreated();
-  };
-
-  return (
-    <View style={styles.card}>
-      <Field label={t('admin_field_name_en')} value={form.name_en} onChangeText={(value) => setForm({ ...form, name_en: value })} />
-      <Field label={t('admin_field_name_mn')} value={form.name_mn} onChangeText={(value) => setForm({ ...form, name_mn: value })} />
-      <Field
-        label={t('admin_field_price_mnt')}
-        value={String(form.price_mnt || '')}
-        onChangeText={(value) => setForm({ ...form, price_mnt: Number(value.replace(/\D/g, '')) || 0 })}
-        keyboardType="number-pad"
-      />
-      <SegmentedControl<Category>
-        options={CATEGORY_VALUES.map((value) => ({ value, label: value }))}
-        value={form.category}
-        onChange={(category) => setForm({ ...form, category })}
-      />
-      {error ? <Text style={styles.error}>{t('admin_form_error')}</Text> : null}
-      <PrimaryButton label={t('admin_save_product')} onPress={submit} loading={saving} />
     </View>
   );
 }
@@ -308,13 +230,13 @@ function ShippingPanel() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [feeInputs, setFeeInputs] = useState<Record<string, string>>({});
   const [settings, setSettings] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
 
   const load = useCallback(async () => {
     setState('loading');
     const [ratesResult, settingsResult] = await Promise.all([
       fetchShippingRates(),
-      import('@/lib/api').then((api) => api.fetchPaymentSettings()),
+      fetchPaymentSettings(),
     ]);
     if (ratesResult.error || ratesResult.data === null || settingsResult.error || settingsResult.data === null) {
       return setState('error');
@@ -334,7 +256,15 @@ function ShippingPanel() {
   const saveFee = async (freightType: 'land' | 'air') => {
     const raw = feeInputs[freightType].replace(/\D/g, '');
     const result = await updateShippingRate(freightType, raw.length === 0 ? null : Number(raw));
-    if (!result.error) setSaved(true);
+    setSaveState(result.error ? 'error' : 'saved');
+  };
+
+  const savePayment = async () => {
+    for (const key of ['bank_name', 'bank_account_number', 'bank_account_holder', 'qpay_instructions']) {
+      const result = await updatePaymentSetting(key, settings[key] ?? '');
+      if (result.error) return setSaveState('error');
+    }
+    setSaveState('saved');
   };
 
   if (state === 'loading') return <ActivityIndicator color={colors.primary} style={styles.loader} />;
@@ -368,18 +298,15 @@ function ShippingPanel() {
         ))}
         <PrimaryButton
           label={t('admin_save_payment')}
-          onPress={() => {
-            void (async () => {
-              for (const key of ['bank_name', 'bank_account_number', 'bank_account_holder', 'qpay_instructions']) {
-                await updatePaymentSetting(key, settings[key] ?? '');
-              }
-              setSaved(true);
-            })();
-          }}
+          onPress={() => void savePayment()}
           variant="outline"
         />
       </View>
-      {saved ? <Text style={styles.saved}>{t('edit_saved')}</Text> : null}
+      {saveState === 'saved' ? (
+        <Text style={styles.saved}>{t('edit_saved')}</Text>
+      ) : saveState === 'error' ? (
+        <Text style={styles.error}>{t('admin_save_error')}</Text>
+      ) : null}
     </View>
   );
 }

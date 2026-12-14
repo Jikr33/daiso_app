@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   Armchair,
   BadgeCheck,
@@ -21,24 +21,27 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { ProductGrid } from '@/components/ProductGrid';
 import { ProductImage } from '@/components/ProductImage';
 import { TopBar } from '@/components/ScreenHeader';
-import { useProducts } from '@/hooks/useProducts';
+import { useCatalog } from '@/lib/products-store';
+import { CATEGORY_CODES, categoryLabel, priceMnt } from '@/lib/catalog';
 import { useLanguage } from '@/lib/i18n';
 import { formatMnt } from '@/lib/format';
 import { colors, radius, spacing, typography } from '@/constants/theme';
-import type { Category, Product } from '@/lib/types';
+import type { Product } from '@/lib/types';
 
-const CATEGORIES: {
-  value: Category;
-  key: 'cat_kitchen' | 'cat_stationery' | 'cat_beauty' | 'cat_home' | 'cat_toys';
-  icon: typeof CookingPot;
-  tint: string;
-}[] = [
-  { value: 'kitchen', key: 'cat_kitchen', icon: CookingPot, tint: '#FDECEC' },
-  { value: 'stationery', key: 'cat_stationery', icon: PencilRuler, tint: '#E8F0FE' },
-  { value: 'beauty', key: 'cat_beauty', icon: Sparkles, tint: '#F3E8FD' },
-  { value: 'home', key: 'cat_home', icon: Armchair, tint: '#E7F6EC' },
-  { value: 'toys', key: 'cat_toys', icon: Blocks, tint: '#FEF4E1' },
-];
+const CATEGORY_ICONS: Record<string, { icon: typeof CookingPot; tint: string }> = {
+  A: { icon: CookingPot, tint: '#FDECEC' },
+  B: { icon: Blocks, tint: '#FEF4E1' },
+  C: { icon: PencilRuler, tint: '#E8F0FE' },
+  D: { icon: Sparkles, tint: '#F3E8FD' },
+  E: { icon: Armchair, tint: '#E7F6EC' },
+  F: { icon: CookingPot, tint: '#FFF3E0' },
+  G: { icon: Sparkles, tint: '#E0F7FA' },
+  H: { icon: Armchair, tint: '#F1E8E4' },
+  I: { icon: CookingPot, tint: '#FFF8E1' },
+  NEW: { icon: Sparkles, tint: '#FFE4E6' },
+};
+
+const DEFAULT_CATEGORY_ICON = { icon: Blocks, tint: '#F5F5F4' };
 
 const TRUST = [
   { icon: BadgeCheck, key: 'home_value_quality' },
@@ -51,32 +54,40 @@ export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { t, language } = useLanguage();
-  const { status, products, reload } = useProducts();
+  const { products, status, rate, rateStatus, refreshing, refresh } = useCatalog();
 
-  const featured = useMemo(() => products.filter((product) => product.is_featured), [products]);
-  const newArrivals = useMemo(() => [...products].reverse().slice(0, 8), [products]);
-  const hero = featured[0] ?? products[0];
-  const heroIsFeatured = !!hero && featured.some((product) => product.id === hero.id);
+  const featured = useMemo(() => products.slice(0, 8), [products]);
+  const newArrivals = useMemo(() => products.slice(0, 8), [products]);
+  const hero = products[0];
+  const heroIsFeatured = false;
+
+  const priceText = (product: Product) =>
+    rateStatus === 'ready'
+      ? formatMnt(priceMnt(product, rate ?? 0))
+      : rateStatus === 'loading'
+        ? t('price_loading')
+        : t('price_unavailable');
 
   const compact = width < 400;
   const gutter = clamp(width * 0.05, 16, 32);
   const railCardWidth = clamp((width - gutter * 2) * 0.38, compact ? 132 : 156, 230);
 
-  const openProduct = (product: Product) => router.push(`/product/${product.id}`);
-  const openCategory = (category: Category) => router.push(`/shop?category=${category}`);
+  const openProduct = (product: Product) => router.push(`/product/${product.product_id}`);
+  const openCategory = (category: string) => router.push(`/shop?category=${category}`);
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}>
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       <TopBar />
 
       <View style={[styles.page, { paddingHorizontal: gutter }]}>
         {hero ? (
           <View style={[styles.hero, { minHeight: clamp(width * 0.55, 250, 380) }]}>
             <View style={styles.heroImage}>
-              <ProductImage category={hero.category} imageUrl={hero.image_url} />
+              <ProductImage category={hero.categoryLargeCd} imageUrl={hero.image} />
             </View>
             <View style={styles.heroOverlay} />
             <View style={styles.heroText}>
@@ -88,10 +99,10 @@ export default function HomeScreen() {
                 <Text style={styles.heroEyebrow}>{t('home_eyebrow')}</Text>
               )}
               <Text style={[styles.heroTitle, compact && styles.heroTitleCompact]} numberOfLines={2}>
-                {language === 'mn' ? hero.name_mn : hero.name_en}
+                {hero.name}
               </Text>
               <Text style={styles.heroPrice}>
-                {`${formatMnt(hero.price_mnt)} · ${t('home_fair_price')}`}
+                {`${priceText(hero)} · ${t('home_fair_price')}`}
               </Text>
               <View style={styles.heroActions}>
                 <View style={styles.heroCta}>
@@ -137,26 +148,33 @@ export default function HomeScreen() {
           <ChevronRight size={18} color={colors.neutral400} strokeWidth={2} />
         </Pressable>
 
+        <Text accessibilityRole="button" style={styles.refreshText} onPress={() => refresh()}>
+          {t('refresh')}
+        </Text>
+
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('home_categories')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.categoryRow}>
-            {CATEGORIES.map((category) => (
-              <Pressable
-                key={category.value}
-                accessibilityRole="button"
-                onPress={() => openCategory(category.value)}
-                style={({ pressed }: { pressed: boolean }) => [styles.category, pressed && styles.pressed]}>
-                <View style={[styles.categoryIcon, { backgroundColor: category.tint }]}>
-                  <category.icon size={22} color={colors.neutral900} strokeWidth={2} />
-                </View>
-                <Text style={styles.categoryLabel} numberOfLines={1}>
-                  {t(category.key)}
-                </Text>
-              </Pressable>
-            ))}
+            {CATEGORY_CODES.map((code) => {
+              const meta = CATEGORY_ICONS[code] ?? DEFAULT_CATEGORY_ICON;
+              return (
+                <Pressable
+                  key={code}
+                  accessibilityRole="button"
+                  onPress={() => openCategory(code)}
+                  style={({ pressed }: { pressed: boolean }) => [styles.category, pressed && styles.pressed]}>
+                  <View style={[styles.categoryIcon, { backgroundColor: meta.tint }]}>
+                    <meta.icon size={22} color={colors.neutral900} strokeWidth={2} />
+                  </View>
+                  <Text style={styles.categoryLabel} numberOfLines={1}>
+                    {categoryLabel(code, language)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         </View>
       </View>
@@ -175,19 +193,19 @@ export default function HomeScreen() {
             contentContainerStyle={[styles.rail, { paddingHorizontal: gutter }]}>
             {featured.map((product) => (
               <Pressable
-                key={product.id}
+                key={product.product_id}
                 accessibilityRole="button"
                 onPress={() => openProduct(product)}
                 style={({ pressed }: { pressed: boolean }) => [{ width: railCardWidth }, pressed && styles.pressed]}>
                 <Card padded={false} style={styles.railCard}>
                   <View style={styles.railImage}>
-                    <ProductImage category={product.category} imageUrl={product.image_url} compact />
+                    <ProductImage category={product.categoryLargeCd} imageUrl={product.image} compact />
                   </View>
                   <View style={styles.railBody}>
                     <Text style={styles.railName} numberOfLines={2}>
-                      {language === 'mn' ? product.name_mn : product.name_en}
+                      {product.name}
                     </Text>
-                    <Text style={styles.railPrice}>{formatMnt(product.price_mnt)}</Text>
+                    <Text style={styles.railPrice}>{priceText(product)}</Text>
                   </View>
                 </Card>
               </Pressable>
@@ -210,7 +228,7 @@ export default function HomeScreen() {
         {status === 'loading' && products.length === 0 ? (
           <ActivityIndicator color={colors.primary} style={styles.loader} />
         ) : status === 'error' && products.length === 0 ? (
-          <ErrorState message={t('load_error')} onRetry={reload} />
+          <ErrorState message={t('load_error')} onRetry={refresh} />
         ) : (
           <ProductGrid products={newArrivals.slice(0, 4)} onPressProduct={openProduct} />
         )}
@@ -352,6 +370,10 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.85,
+  },
+  refreshText: {
+    ...typography.label,
+    color: colors.primary,
   },
   searchBar: {
     flexDirection: 'row',

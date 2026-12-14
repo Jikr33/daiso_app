@@ -117,11 +117,11 @@ export default function OrderDetailsScreen() {
         <Card>
           <Text style={styles.cardTitle}>{t('confirm_items')}</Text>
           {order.items.map((item, index) => (
-            <View key={`${item.name_en}-${index}`} style={styles.row}>
+            <View key={`${item.product_id}-${index}`} style={styles.row}>
               <Text style={styles.itemName}>
-                {language === 'mn' ? item.name_mn : item.name_en} × {item.quantity}
+                {item.name} × {item.quantity}
               </Text>
-              <Text style={styles.itemPrice}>{formatMnt(item.unit_price_mnt * item.quantity)}</Text>
+              <Text style={styles.itemPrice}>{formatMnt(item.line_total_mnt)}</Text>
             </View>
           ))}
           <View style={styles.divider} />

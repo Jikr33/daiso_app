@@ -1,14 +1,12 @@
 import { supabase } from '@/lib/supabase';
 import type {
   CartItem,
-  Category,
   FreightType,
   Fulfillment,
   MyOrder,
   OrderDetails,
   PaymentMethod,
   PlacedOrder,
-  Product,
   Profile,
   ShippingRate,
 } from '@/lib/types';
@@ -17,29 +15,32 @@ export type ApiResult<T> = { data: T; error: null } | { data: null; error: strin
 
 const CATALOG_ERROR = 'catalog_error';
 
-export async function fetchProducts(): Promise<ApiResult<Product[]>> {
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .order('created_at', { ascending: true });
+/** KRW -> MNT rate from the app row. Null means the row or value is missing. */
+export async function fetchExchangeRate(): Promise<ApiResult<number | null>> {
+  const { data, error } = await supabase.from('app').select('exchange_rate').eq('id', 1).limit(1);
   if (error) return { data: null, error: CATALOG_ERROR };
-  return { data: (data ?? []) as Product[], error: null };
+  const row = ((data ?? []) as { exchange_rate: number | null }[])[0];
+  const rate = row?.exchange_rate;
+  return { data: typeof rate === 'number' && rate > 0 ? rate : null, error: null };
 }
 
-export async function fetchProductById(id: string): Promise<ApiResult<Product | null>> {
-  const { data, error } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
-  if (error) return { data: null, error: CATALOG_ERROR };
-  return { data: (data as Product | null) ?? null, error: null };
+let shippingRatesCache: ShippingRate[] | null = null;
+let paymentSettingsCache: Record<string, string> | null = null;
+
+export function invalidateShippingRates(): void {
+  shippingRatesCache = null;
+}
+
+export function invalidatePaymentSettings(): void {
+  paymentSettingsCache = null;
 }
 
 export async function fetchShippingRates(): Promise<ApiResult<ShippingRate[]>> {
+  if (shippingRatesCache) return { data: shippingRatesCache, error: null };
   const { data, error } = await supabase.from('shipping_rates').select('*');
   if (error) return { data: null, error: CATALOG_ERROR };
-  return { data: (data ?? []) as ShippingRate[], error: null };
-}
-
-export function filterByCategory(products: Product[], category: Category | 'all'): Product[] {
-  return category === 'all' ? products : products.filter((product) => product.category === category);
+  shippingRatesCache = (data ?? []) as ShippingRate[];
+  return { data: shippingRatesCache, error: null };
 }
 
 export type PlaceOrderInput = {
@@ -132,7 +133,7 @@ export async function fetchMyOrders(): Promise<ApiResult<MyOrder[]>> {
   const { data, error } = await supabase
     .from('orders')
     .select(
-      'order_number, status, fulfillment, total_mnt, created_at, order_items(product_name_en, product_name_mn, unit_price_mnt, quantity)',
+      'order_number, status, fulfillment, total_mnt, created_at, order_items(product_name, image_url, unit_price_mnt, quantity, line_total_mnt)',
     )
     .order('created_at', { ascending: false });
   if (error) return { data: null, error: CATALOG_ERROR };
@@ -140,12 +141,14 @@ export async function fetchMyOrders(): Promise<ApiResult<MyOrder[]>> {
 }
 
 export async function fetchPaymentSettings(): Promise<ApiResult<Record<string, string>>> {
+  if (paymentSettingsCache) return { data: paymentSettingsCache, error: null };
   const { data, error } = await supabase.from('payment_settings').select('key, value');
   if (error) return { data: null, error: CATALOG_ERROR };
   const settings: Record<string, string> = {};
   for (const row of (data ?? []) as { key: string; value: string }[]) {
     settings[row.key] = row.value;
   }
+  paymentSettingsCache = settings;
   return { data: settings, error: null };
 }
 

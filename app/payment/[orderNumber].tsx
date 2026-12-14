@@ -121,7 +121,9 @@ export default function PaymentScreen() {
           <ScreenTitle title={t('payment_title')} />
           <Card>
             <StatusBadge status={order.status} />
-            <Text style={styles.body}>{t('payment_already_reported')}</Text>
+            <Text style={styles.body}>
+              {order.status === 'cancelled' ? t('payment_cancelled') : t('payment_already_reported')}
+            </Text>
             <PrimaryButton
               label={t('orders_view')}
               onPress={() =>

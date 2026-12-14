@@ -1,18 +1,11 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { useLanguage, type TranslationKey } from '@/lib/i18n';
+import { CATEGORY_CODES, categoryLabel } from '@/lib/catalog';
+import { useLanguage } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
-import type { Category } from '@/lib/types';
 
-export type CategoryFilter = Category | 'all';
+export type CategoryFilter = string | 'all';
 
-const OPTIONS: { value: CategoryFilter; key: TranslationKey }[] = [
-  { value: 'all', key: 'cat_all' },
-  { value: 'kitchen', key: 'cat_kitchen' },
-  { value: 'stationery', key: 'cat_stationery' },
-  { value: 'beauty', key: 'cat_beauty' },
-  { value: 'home', key: 'cat_home' },
-  { value: 'toys', key: 'cat_toys' },
-];
+const OPTIONS: CategoryFilter[] = ['all', ...CATEGORY_CODES];
 
 type CategoryChipsProps = {
   value: CategoryFilter;
@@ -20,26 +13,28 @@ type CategoryChipsProps = {
 };
 
 export function CategoryChips({ value, onChange }: CategoryChipsProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {OPTIONS.map((option) => {
-        const selected = option.value === value;
+        const selected = option === value;
         return (
           <Pressable
-            key={option.value}
+            key={option}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            onPress={() => onChange(option.value)}
-      style={({ hovered, pressed, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => [
+            onPress={() => onChange(option)}
+            style={({ hovered, pressed, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => [
               styles.chip,
               selected && styles.chipSelected,
               hovered && !selected && styles.chipHovered,
               focused && styles.chipFocused,
               pressed && styles.chipPressed,
             ]}>
-            <Text style={[styles.label, selected && styles.labelSelected]}>{t(option.key)}</Text>
+            <Text style={[styles.label, selected && styles.labelSelected]}>
+              {option === 'all' ? t('cat_all') : categoryLabel(option, language)}
+            </Text>
           </Pressable>
         );
       })}

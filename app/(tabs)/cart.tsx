@@ -7,9 +7,10 @@ import { ProductImage } from '@/components/ProductImage';
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { ScreenTitle, TopBar } from '@/components/ScreenHeader';
 import { useCart } from '@/lib/cart';
+import { useCatalog } from '@/lib/products-store';
+import { inStock, priceMnt } from '@/lib/catalog';
 import { formatMnt } from '@/lib/format';
 import { useLanguage } from '@/lib/i18n';
-import { useProducts } from '@/hooks/useProducts';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import type { Product } from '@/lib/types';
 
@@ -17,16 +18,19 @@ type CartLine = { product: Product; quantity: number };
 
 export default function CartScreen() {
   const router = useRouter();
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { items, setQuantity, removeItem } = useCart();
-  const { status, products, reload } = useProducts();
+  const { products, status, rate, rateStatus, refresh } = useCatalog();
 
   const lines: CartLine[] = items.flatMap((item) => {
-    const product = products.find((candidate) => candidate.id === item.productId);
+    const product = products.find((candidate) => candidate.product_id === item.productId);
     return product ? [{ product, quantity: item.quantity }] : [];
   });
-  const subtotal = lines.reduce((sum, line) => sum + line.product.price_mnt * line.quantity, 0);
-  const loading = status === 'loading' && products.length === 0 && items.length > 0;
+  const priceReady = rateStatus === 'ready' && rate !== null;
+  const subtotal = priceReady
+    ? lines.reduce((sum, line) => sum + priceMnt(line.product, rate) * line.quantity, 0)
+    : null;
+  const loading = status !== 'ready' && status !== 'error' && products.length === 0 && items.length > 0;
   const failed = status === 'error' && products.length === 0 && items.length > 0;
 
   if (items.length === 0) {
@@ -56,35 +60,38 @@ export default function CartScreen() {
         {loading ? (
           <ActivityIndicator color={colors.primary} style={styles.loader} />
         ) : failed ? (
-          <ErrorState message={t('load_error')} onRetry={reload} />
+          <ErrorState message={t('load_error')} onRetry={refresh} />
         ) : (
           <>
             {lines.map(({ product, quantity }) => {
-              const name = language === 'mn' ? product.name_mn : product.name_en;
+              const name = product.name;
               return (
-                <Card key={product.id} style={styles.line}>
+                <Card key={product.product_id} style={styles.line}>
                   <View style={styles.thumb}>
-                    <ProductImage category={product.category} imageUrl={product.image_url} compact />
+                    <ProductImage category={product.categoryLargeCd} imageUrl={product.image} compact />
                   </View>
                   <View style={styles.lineBody}>
                     <Text style={styles.lineName} numberOfLines={2}>
                       {name}
                     </Text>
+                    {!inStock(product) ? <Text style={styles.lineOut}>{t('out_of_stock')}</Text> : null}
                     <View style={styles.priceRow}>
                       <Text style={styles.linePrice}>
-                        {formatMnt(product.price_mnt)} × {quantity}
+                        {priceReady ? `${formatMnt(priceMnt(product, rate))} × ${quantity}` : t('price_loading')}
                       </Text>
-                      <Text style={styles.lineTotal}>{formatMnt(product.price_mnt * quantity)}</Text>
+                      <Text style={styles.lineTotal}>
+                        {priceReady ? formatMnt(priceMnt(product, rate) * quantity) : '…'}
+                      </Text>
                     </View>
                     <View style={styles.lineActions}>
                       <QuantityStepper
                         label={name}
                         value={quantity}
-                        onChange={(next) => setQuantity(product.id, next)}
+                        onChange={(next) => setQuantity(product.product_id, next)}
                       />
                       <Text
                         accessibilityRole="button"
-                        onPress={() => removeItem(product.id)}
+                        onPress={() => removeItem(product.product_id)}
                         style={styles.remove}>
                         {t('cart_remove')}
                       </Text>
@@ -97,13 +104,15 @@ export default function CartScreen() {
             <Card style={styles.summary}>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>{t('cart_subtotal')}</Text>
-                <Text style={styles.summaryValue}>{formatMnt(subtotal)}</Text>
+                <Text style={styles.summaryValue}>
+                  {subtotal === null ? t('price_loading') : formatMnt(subtotal)}
+                </Text>
               </View>
               <Text style={styles.summaryNote}>{t('cart_shipping_note')}</Text>
               <PrimaryButton
                 label={t('cart_checkout')}
                 onPress={() => router.push('/checkout')}
-                disabled={lines.length === 0}
+                disabled={lines.length === 0 || !priceReady}
               />
             </Card>
           </>
@@ -179,6 +188,10 @@ const styles = StyleSheet.create({
     ...typography.bodyStrong,
     fontSize: 15,
     color: colors.neutral900,
+  },
+  lineOut: {
+    ...typography.label,
+    color: colors.error,
   },
   priceRow: {
     flexDirection: 'row',

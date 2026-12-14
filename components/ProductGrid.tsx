@@ -28,7 +28,7 @@ export function ProductGrid({ products, onPressProduct }: ProductGridProps) {
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={styles.row}>
           {row.map((product) => (
-            <View key={product.id} style={{ flex: 1 }}>
+            <View key={product.product_id} style={{ flex: 1 }}>
               <ProductCard product={product} onPress={() => onPressProduct(product)} />
             </View>
           ))}

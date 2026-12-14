@@ -14,6 +14,7 @@ import {
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
 import { AuthProvider } from '@/lib/auth';
 import { CartProvider } from '@/lib/cart';
+import { CatalogProvider } from '@/lib/products-store';
 import { LanguageProvider } from '@/lib/i18n';
 import { colors } from '@/constants/theme';
 
@@ -43,8 +44,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <LanguageProvider>
-        <AuthProvider>
-          <CartProvider>
+        <CatalogProvider>
+          <AuthProvider>
+            <CartProvider>
             <Stack
               screenOptions={{
                 headerShown: false,
@@ -71,6 +73,7 @@ export default function RootLayout() {
             <StatusBar style="dark" />
           </CartProvider>
         </AuthProvider>
+        </CatalogProvider>
       </LanguageProvider>
     </SafeAreaProvider>
   );

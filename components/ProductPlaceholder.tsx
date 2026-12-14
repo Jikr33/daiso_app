@@ -1,28 +1,48 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, radius } from '@/constants/theme';
-import type { Category } from '@/lib/types';
 
-const CATEGORY_MARKS: Record<Category, string> = {
-  kitchen: 'K',
-  stationery: 'S',
-  beauty: 'B',
-  home: 'H',
-  toys: 'T',
+const CODE_MARKS: Record<string, string> = {
+  A: 'A',
+  B: 'B',
+  C: 'C',
+  D: 'D',
+  E: 'E',
+  F: 'F',
+  G: 'G',
+  H: 'H',
+  I: 'I',
+  NEW: 'N',
 };
 
-const CATEGORY_COLORS: Record<Category, string> = {
-  kitchen: '#FDECEC',
-  stationery: '#E8F0FE',
-  beauty: '#F3E8FD',
-  home: '#E7F6EC',
-  toys: '#FEF4E1',
+const CODE_COLORS: Record<string, string> = {
+  A: '#E8F0FE',
+  B: '#FEF4E1',
+  C: '#F3E8FD',
+  D: '#FDECEC',
+  E: '#E7F6EC',
+  F: '#FFF3E0',
+  G: '#E0F7FA',
+  H: '#F1E8E4',
+  I: '#FFF8E1',
+  NEW: '#FFE4E6',
 };
 
-export function ProductPlaceholder({ category, compact = false }: { category: Category; compact?: boolean }) {
+const DEFAULT_COLOR = '#F5F5F4';
+
+export function ProductPlaceholder({
+  category,
+  compact = false,
+}: {
+  category?: string | null;
+  compact?: boolean;
+}) {
+  const code = category ?? '';
+  const mark = CODE_MARKS[code] ?? (code ? code.slice(0, 1) : 'D');
+  const tint = CODE_COLORS[code] ?? DEFAULT_COLOR;
   return (
-    <View style={[styles.container, compact && styles.compact, { backgroundColor: CATEGORY_COLORS[category] }]}>
+    <View style={[styles.container, compact && styles.compact, { backgroundColor: tint }]}>
       <View style={[styles.mark, compact && styles.compactMark]}>
-        <Text style={[styles.markText, compact && styles.compactMarkText]}>{CATEGORY_MARKS[category]}</Text>
+        <Text style={[styles.markText, compact && styles.compactMarkText]}>{mark}</Text>
       </View>
       <Text style={[styles.wordmark, compact && styles.compactWordmark]}>DAISO</Text>
     </View>

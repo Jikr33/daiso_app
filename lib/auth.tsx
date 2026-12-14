@@ -148,8 +148,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (async () => {
         setSession(nextSession);
         if (event === 'PASSWORD_RECOVERY') setRecovering(true);
-        if (event === 'SIGNED_OUT') setRecovering(false);
-        await loadProfile(nextSession?.user.id ?? null);
+        if (event === 'SIGNED_OUT') {
+          setRecovering(false);
+          setProfile(null);
+        } else if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
+          // TOKEN_REFRESHED and friends cannot change the profile row.
+          await loadProfile(nextSession?.user.id ?? null);
+        }
         setLoading(false);
       })();
     });

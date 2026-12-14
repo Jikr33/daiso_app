@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, PackageOpen } from 'lucide-react-native';
 import { Card } from '@/components/Card';
@@ -21,7 +21,7 @@ export default function MyOrdersScreen() {
   const [orders, setOrders] = useState<MyOrder[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setState('loading');
     const result = await fetchMyOrders();
     if (result.error || result.data === null) {
@@ -30,11 +30,14 @@ export default function MyOrdersScreen() {
     }
     setOrders(result.data);
     setState('ready');
-  };
-
-  useEffect(() => {
-    load();
   }, []);
+
+  // Refetch every time the screen gets focus (e.g. after placing an order).
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const openOrder = (order: MyOrder) => {
     if (profile?.phone) {
@@ -91,8 +94,8 @@ export default function MyOrdersScreen() {
 
                   <View style={styles.items}>
                     {visibleItems.map((item, index) => (
-                      <Text key={`${item.product_name_en}-${index}`} style={styles.item} numberOfLines={1}>
-                        {language === 'mn' ? item.product_name_mn : item.product_name_en} × {item.quantity}
+                      <Text key={`${item.product_name}-${index}`} style={styles.item} numberOfLines={1}>
+                        {item.product_name} × {item.quantity}
                       </Text>
                     ))}
                     {hiddenCount > 0 ? (

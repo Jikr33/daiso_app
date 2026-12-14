@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ErrorState } from '@/components/ErrorState';
@@ -7,12 +7,13 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { BackLink, ScreenTitle } from '@/components/ScreenHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { fetchShippingRates, placeOrder } from '@/lib/api';
+import { useCatalog } from '@/lib/products-store';
+import { priceMnt } from '@/lib/catalog';
 import { useCart } from '@/lib/cart';
 import { formatMnt } from '@/lib/format';
 import { getGuestDetails, saveGuestDetails } from '@/lib/guest-details';
 import { useAuth } from '@/lib/auth';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
-import { useProducts } from '@/hooks/useProducts';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import type { Fulfillment, FreightType, ShippingRate } from '@/lib/types';
 
@@ -38,7 +39,7 @@ export default function CheckoutScreen() {
   const { width } = useWindowDimensions();
   const { items, clear } = useCart();
   const { profile } = useAuth();
-  const { status, products, reload } = useProducts();
+  const { products, status, rate, rateStatus, refresh } = useCatalog();
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -51,19 +52,25 @@ export default function CheckoutScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [rates, setRates] = useState<ShippingRate[]>([]);
   const [ratesFailed, setRatesFailed] = useState(false);
+  const seededRef = useRef(false);
 
   useEffect(() => {
-    const saved = getGuestDetails();
-    if (saved) {
-      setName(saved.name);
-      setPhone(saved.phone);
-      setFulfillment(saved.fulfillment);
-      setPickupStore(saved.pickupStore);
-      setAddress(saved.address);
-      setFreightType(saved.freightType);
-    } else if (profile) {
-      setName(profile.full_name);
-      if (profile.phone) setPhone(profile.phone);
+    // Seed once, before the user types: later profile loads must not
+    // overwrite what the user already entered.
+    if (!seededRef.current) {
+      seededRef.current = true;
+      const saved = getGuestDetails();
+      if (saved) {
+        setName(saved.name);
+        setPhone(saved.phone);
+        setFulfillment(saved.fulfillment);
+        setPickupStore(saved.pickupStore);
+        setAddress(saved.address);
+        setFreightType(saved.freightType);
+      } else if (profile) {
+        setName(profile.full_name);
+        if (profile.phone) setPhone(profile.phone);
+      }
     }
     fetchShippingRates().then((result) => {
       if (result.error !== null) {
@@ -77,15 +84,18 @@ export default function CheckoutScreen() {
   const lines = useMemo(
     () =>
       items.flatMap((item) => {
-        const product = products.find((candidate) => candidate.id === item.productId);
+        const product = products.find((candidate) => candidate.product_id === item.productId);
         return product ? [{ product, quantity: item.quantity }] : [];
       }),
     [items, products],
   );
-  const subtotal = lines.reduce((sum, line) => sum + line.product.price_mnt * line.quantity, 0);
-  const selectedRate = rates.find((rate) => rate.freight_type === freightType) ?? null;
+  const priceReady = rateStatus === 'ready' && rate !== null;
+  const subtotal = priceReady
+    ? lines.reduce((sum, line) => sum + priceMnt(line.product, rate) * line.quantity, 0)
+    : null;
+  const selectedRate = rates.find((rateInfo) => rateInfo.freight_type === freightType) ?? null;
   const shippingFee = fulfillment === 'delivery' ? selectedRate?.fee_mnt ?? null : 0;
-  const total = subtotal + (shippingFee ?? 0);
+  const total = subtotal === null ? null : subtotal + (shippingFee ?? 0);
   const wide = width >= 800;
 
   if (status === 'error' && products.length === 0) {
@@ -94,7 +104,7 @@ export default function CheckoutScreen() {
         <View style={styles.topPad}>
           <BackLink label={t('back')} onPress={() => router.back()} />
         </View>
-        <ErrorState message={t('load_error')} onRetry={reload} />
+        <ErrorState message={t('load_error')} onRetry={refresh} />
       </View>
     );
   }
@@ -186,13 +196,19 @@ export default function CheckoutScreen() {
             <Field
               label={t('checkout_name')}
               value={name}
-              onChangeText={setName}
+              onChangeText={(value) => {
+                setName(value);
+                if (errors.name) setErrors((current) => ({ ...current, name: undefined }));
+              }}
               error={errors.name ? t(errors.name) : null}
             />
             <Field
               label={t('checkout_phone')}
               value={phone}
-              onChangeText={setPhone}
+              onChangeText={(value) => {
+                setPhone(value);
+                if (errors.phone) setErrors((current) => ({ ...current, phone: undefined }));
+              }}
               keyboardType="phone-pad"
               placeholder="+976 9900 0000"
               error={errors.phone ? t(errors.phone) : null}
@@ -214,7 +230,10 @@ export default function CheckoutScreen() {
               <Field
                 label={t('checkout_pickup_store')}
                 value={pickupStore}
-                onChangeText={setPickupStore}
+                onChangeText={(value) => {
+                  setPickupStore(value);
+                  if (errors.pickupStore) setErrors((current) => ({ ...current, pickupStore: undefined }));
+                }}
                 hint={t('checkout_pickup_store_hint')}
                 error={errors.pickupStore ? t(errors.pickupStore) : null}
               />
@@ -223,7 +242,10 @@ export default function CheckoutScreen() {
                 <Field
                   label={t('checkout_address')}
                   value={address}
-                  onChangeText={setAddress}
+                  onChangeText={(value) => {
+                    setAddress(value);
+                    if (errors.address) setErrors((current) => ({ ...current, address: undefined }));
+                  }}
                   multiline
                   hint={t('checkout_address_hint')}
                   error={errors.address ? t(errors.address) : null}
@@ -268,7 +290,9 @@ export default function CheckoutScreen() {
             <Text style={styles.cardTitle}>{t('checkout_summary')}</Text>
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>{t('checkout_items_total')}</Text>
-              <Text style={styles.summaryValue}>{formatMnt(subtotal)}</Text>
+              <Text style={styles.summaryValue}>
+                {subtotal === null ? t('price_loading') : formatMnt(subtotal)}
+              </Text>
             </View>
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>{t('checkout_shipping')}</Text>
@@ -283,7 +307,7 @@ export default function CheckoutScreen() {
             <View style={styles.divider} />
             <View style={styles.summaryRow}>
               <Text style={styles.totalLabel}>{t('checkout_total')}</Text>
-              <Text style={styles.totalValue}>{formatMnt(total)}</Text>
+              <Text style={styles.totalValue}>{total === null ? t('price_loading') : formatMnt(total)}</Text>
             </View>
             {fulfillment === 'delivery' && shippingFee === null ? (
               <Text style={freightType !== null ? styles.error : styles.note}>
@@ -291,11 +315,16 @@ export default function CheckoutScreen() {
               </Text>
             ) : null}
             {serverError ? <Text style={styles.error}>{t(serverError)}</Text> : null}
+            {rateStatus === 'error' ? <Text style={styles.error}>{t('price_unavailable')}</Text> : null}
             <PrimaryButton
               label={submitting ? t('checkout_placing') : t('checkout_place_order')}
               onPress={submit}
               loading={submitting}
-              disabled={lines.length === 0 || (fulfillment === 'delivery' && freightType !== null && shippingFee === null)}
+              disabled={
+                lines.length === 0 ||
+                !priceReady ||
+                (fulfillment === 'delivery' && freightType !== null && shippingFee === null)
+              }
             />
             <Text style={styles.note}>{t('checkout_payment_note')}</Text>
             <Text style={styles.note}>{t('checkout_saved_note')}</Text>
