@@ -50,7 +50,7 @@ export default function ForgotPasswordScreen() {
           <>
             <ScreenTitle title={t('auth_reset_title')} subtitle={t('auth_reset_subtitle')} />
             <View style={styles.card}>
-              <Field label={t('auth_new_password')} value={password} onChangeText={setPassword} hint={t('auth_password_hint')} />
+              <Field label={t('auth_new_password')} value={password} onChangeText={setPassword} hint={t('auth_password_hint')} secureTextEntry />
               {error ? <Text style={styles.error}>{t(error)}</Text> : null}
               <PrimaryButton label={t('auth_reset_save')} onPress={savePassword} loading={submitting} />
             </View>

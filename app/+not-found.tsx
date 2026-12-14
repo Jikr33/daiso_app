@@ -1,33 +1,54 @@
-import { Link, Stack } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { TopBar } from '@/components/ScreenHeader';
+import { useLanguage } from '@/lib/i18n';
+import { colors, fonts, spacing } from '@/constants/theme';
 
 export default function NotFoundScreen() {
+  const router = useRouter();
+  const { t } = useLanguage();
+
   return (
-    <>
-      <Stack.Screen options={{ title: 'Oops!' }} />
+    <View style={styles.screen}>
+      <TopBar />
       <View style={styles.container}>
-        <Text style={styles.text}>This screen doesn&apos;t exist.</Text>
-        <Link href="/" style={styles.link}>
-          <Text>Go to home screen!</Text>
-        </Link>
+        <Text style={styles.title}>{t('notfound_title')}</Text>
+        <Text style={styles.body}>{t('notfound_body')}</Text>
+        <View style={styles.action}>
+          <PrimaryButton label={t('notfound_home')} onPress={() => router.replace('/')} />
+        </View>
       </View>
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: spacing.md,
+    gap: spacing.xs,
   },
-  text: {
-    fontSize: 20,
-    fontWeight: 600,
+  title: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    color: colors.neutral900,
+    textAlign: 'center',
   },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
+  body: {
+    fontFamily: fonts.regular,
+    fontSize: 15,
+    color: colors.neutral500,
+    textAlign: 'center',
+  },
+  action: {
+    marginTop: spacing.sm,
+    minWidth: 220,
   },
 });

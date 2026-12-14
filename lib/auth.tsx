@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
 import { fetchProfile, saveProfile } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
@@ -23,6 +24,11 @@ export type AuthErrorKey =
 export type AuthResult = { error: AuthErrorKey | null };
 
 const PHONE_SIGNIN_DOMAIN = 'phone.daisomall.app';
+
+// Redirect targets only exist on web; on native the option is omitted.
+function webRedirectTo(): string | undefined {
+  return Platform.OS === 'web' && typeof location !== 'undefined' ? location.origin : undefined;
+}
 
 export function normalizePhoneDigits(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -78,15 +84,20 @@ export function signInWithEmail(email: string, password: string): Promise<AuthRe
 }
 
 export async function signInWithGoogle(): Promise<AuthResult> {
+  const redirectTo = webRedirectTo();
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.origin },
+    options: redirectTo ? { redirectTo } : undefined,
   });
   return { error: error ? 'auth_err_generic' : null };
 }
 
 export async function sendPasswordReset(email: string): Promise<AuthResult> {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+  const redirectTo = webRedirectTo();
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    email,
+    redirectTo ? { redirectTo } : undefined,
+  );
   return { error: error ? mapAuthError(error.message) : null };
 }
 

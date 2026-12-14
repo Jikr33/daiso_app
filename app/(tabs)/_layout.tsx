@@ -1,5 +1,7 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
+import { useEffect } from 'react';
 import { Home, LayoutGrid, ShoppingBag, UserRound } from 'lucide-react-native';
+import { useAuth } from '@/lib/auth';
 import { useCart } from '@/lib/cart';
 import { useLanguage } from '@/lib/i18n';
 import { colors, fonts } from '@/constants/theme';
@@ -7,6 +9,17 @@ import { colors, fonts } from '@/constants/theme';
 export default function TabLayout() {
   const { t } = useLanguage();
   const { itemCount } = useCart();
+  const router = useRouter();
+  const { profile, loading } = useAuth();
+
+  // Google sign-in can return without a phone number; the profile screen
+  // fills it in. This makes app/complete-profile.tsx reachable.
+  useEffect(() => {
+    if (!loading && profile && !profile.phone) {
+      router.replace('/complete-profile');
+    }
+  }, [loading, profile, router]);
+
 
   return (
     <Tabs

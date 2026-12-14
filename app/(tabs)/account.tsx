@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SignInPrompt } from '@/components/SignInPrompt';
@@ -9,54 +9,20 @@ import { deleteAccount, signOut, useAuth } from '@/lib/auth';
 import { clearGuestDetails, getGuestDetails, type GuestDetails } from '@/lib/guest-details';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
 import { LEGAL_DOCS } from '@/lib/legal';
-import { readJson, writeJson } from '@/lib/storage';
-import { colors, radius, spacing, typography } from '@/constants/theme';
-
-const NOTIFICATION_KEY = 'daisomall.notifications';
-
-type NotificationPrefs = { orders: boolean; promos: boolean };
-
-const DEFAULT_PREFS: NotificationPrefs = { orders: false, promos: false };
-
-function notificationsSupported(): boolean {
-  return typeof window !== 'undefined' && 'Notification' in window;
-}
+import { colors, spacing, typography } from '@/constants/theme';
 
 export default function AccountScreen() {
   const router = useRouter();
   const { t } = useLanguage();
   const { profile, loading } = useAuth();
-  const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
   const [notice, setNotice] = useState<TranslationKey | null>(null);
   const [saved, setSaved] = useState<GuestDetails | null>(null);
   const [cleared, setCleared] = useState(false);
   const signedIn = profile !== null;
 
   useEffect(() => {
-    setPrefs(readJson<NotificationPrefs>(NOTIFICATION_KEY, DEFAULT_PREFS));
     setSaved(getGuestDetails());
   }, []);
-
-  const togglePref = async (key: keyof NotificationPrefs) => {
-    setNotice(null);
-    const nextValue = !prefs[key];
-    if (nextValue) {
-      if (!notificationsSupported()) {
-        setNotice('notif_unsupported');
-        return;
-      }
-      if (Notification.permission !== 'granted') {
-        const permission = await Notification.requestPermission();
-        if (permission !== 'granted') {
-          setNotice('notif_denied');
-          return;
-        }
-      }
-    }
-    const next = { ...prefs, [key]: nextValue };
-    setPrefs(next);
-    writeJson(NOTIFICATION_KEY, next);
-  };
 
   const clearSaved = () => {
     clearGuestDetails();
@@ -64,13 +30,25 @@ export default function AccountScreen() {
     setCleared(true);
   };
 
-  const confirmDelete = () => {
-    if (typeof window === 'undefined' || !window.confirm) return;
-    if (!window.confirm(t('delete_confirm'))) return;
+  const runDeleteAccount = () => {
     void (async () => {
       const result = await deleteAccount();
       if (result.error) setNotice('auth_err_generic');
     })();
+  };
+
+  const confirmDelete = () => {
+    const message = t('delete_confirm');
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined' || !window.confirm) return;
+      if (!window.confirm(message)) return;
+      runDeleteAccount();
+      return;
+    }
+    Alert.alert(t('account_delete'), message, [
+      { text: t('back'), style: 'cancel' },
+      { text: t('account_delete'), style: 'destructive', onPress: runDeleteAccount },
+    ]);
   };
 
   const address = saved?.fulfillment === 'delivery' ? saved.address : saved?.pickupStore;
@@ -130,25 +108,7 @@ export default function AccountScreen() {
           </>
         )}
 
-        <Text style={styles.heading}>{t('account_notifications')}</Text>
-        <Card>
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleText}>
-              <Text style={styles.linkText}>{t('notif_orders')}</Text>
-              <Text style={styles.description}>{t('notif_orders_desc')}</Text>
-            </View>
-            <Switch value={prefs.orders} onToggle={() => togglePref('orders')} />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleText}>
-              <Text style={styles.linkText}>{t('notif_promos')}</Text>
-              <Text style={styles.description}>{t('notif_promos_desc')}</Text>
-            </View>
-            <Switch value={prefs.promos} onToggle={() => togglePref('promos')} />
-          </View>
-          {notice ? <Text style={styles.notice}>{t(notice)}</Text> : null}
-        </Card>
+        {notice ? <Text style={styles.notice}>{t(notice)}</Text> : null}
 
         <Text style={styles.heading}>{t('account_saved_details')}</Text>
         <Card>
@@ -182,18 +142,6 @@ export default function AccountScreen() {
         </Card>
       </View>
     </ScrollView>
-  );
-}
-
-function Switch({ value, onToggle }: { value: boolean; onToggle: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
-      onPress={onToggle}
-      style={[styles.track, value && styles.trackOn]}>
-      <View style={[styles.thumb, value && styles.thumbOn]} />
-    </Pressable>
   );
 }
 
@@ -242,46 +190,6 @@ const styles = StyleSheet.create({
   chevron: {
     ...typography.heading,
     color: colors.neutral400,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  toggleText: {
-    flex: 1,
-    gap: 2,
-  },
-  description: {
-    ...typography.bodySmall,
-    color: colors.neutral500,
-  },
-  track: {
-    width: 48,
-    height: 28,
-    borderRadius: radius.pill,
-    backgroundColor: colors.neutral200,
-    padding: 3,
-    justifyContent: 'center',
-    transitionDuration: '200ms',
-    transitionProperty: ['background-color'],
-  } as object,
-  trackOn: {
-    backgroundColor: colors.success,
-  },
-  thumb: {
-    width: 22,
-    height: 22,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
-    alignSelf: 'flex-start',
-    transitionDuration: '200ms',
-    transitionProperty: ['transform'],
-  } as object,
-  thumbOn: {
-    alignSelf: 'flex-end',
   },
   notice: {
     ...typography.label,

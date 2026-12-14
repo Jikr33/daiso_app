@@ -4,7 +4,7 @@ import { Field } from '@/components/Field';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { ScreenTitle, TopBar } from '@/components/ScreenHeader';
-import { useAuth, signInWithEmail } from '@/lib/auth';
+import { useAuth, signInWithEmail, signOut } from '@/lib/auth';
 import {
   checkIsAdmin,
   createProduct,
@@ -42,7 +42,9 @@ export default function AdminScreen() {
       return;
     }
     const result = await checkIsAdmin();
-    setAdminState(result.error ? 'no' : result.data ? 'yes' : 'no');
+    const isAdmin = !result.error && Boolean(result.data);
+    setAdminState(isAdmin ? 'yes' : 'no');
+    if (!isAdmin) await signOut();
   }, [user]);
 
   useEffect(() => {
@@ -89,7 +91,7 @@ function AdminLogin({ onSignedIn }: { onSignedIn: () => void }) {
     <View style={styles.card}>
       <Text style={styles.cardTitle}>{t('admin_login_title')}</Text>
       <Field label={t('auth_email_label')} value={email} onChangeText={setEmail} keyboardType="email-address" />
-      <Field label={t('auth_password')} value={password} onChangeText={setPassword} />
+      <Field label={t('auth_password')} value={password} onChangeText={setPassword} secureTextEntry />
       {error ? <Text style={styles.error}>{t(error)}</Text> : null}
       <PrimaryButton label={t('auth_login_button')} onPress={submit} loading={submitting} />
     </View>
@@ -97,14 +99,15 @@ function AdminLogin({ onSignedIn }: { onSignedIn: () => void }) {
 }
 
 function AdminTabs({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
+  const { t } = useLanguage();
   return (
     <>
       <SegmentedControl<Tab>
         options={[
-          { value: 'orders', label: 'Orders' },
-          { value: 'products', label: 'Products' },
-          { value: 'shipping', label: 'Shipping' },
-          { value: 'support', label: 'Support' },
+          { value: 'orders', label: t('admin_tab_orders') },
+          { value: 'products', label: t('admin_tab_products') },
+          { value: 'shipping', label: t('admin_tab_shipping') },
+          { value: 'support', label: t('admin_tab_support') },
         ]}
         value={tab}
         onChange={setTab}
@@ -280,10 +283,10 @@ function NewProductForm({ onCreated }: { onCreated: () => void }) {
 
   return (
     <View style={styles.card}>
-      <Field label="Name (EN)" value={form.name_en} onChangeText={(value) => setForm({ ...form, name_en: value })} />
-      <Field label="Нэр (MN)" value={form.name_mn} onChangeText={(value) => setForm({ ...form, name_mn: value })} />
+      <Field label={t('admin_field_name_en')} value={form.name_en} onChangeText={(value) => setForm({ ...form, name_en: value })} />
+      <Field label={t('admin_field_name_mn')} value={form.name_mn} onChangeText={(value) => setForm({ ...form, name_mn: value })} />
       <Field
-        label="Price (MNT)"
+        label={t('admin_field_price_mnt')}
         value={String(form.price_mnt || '')}
         onChangeText={(value) => setForm({ ...form, price_mnt: Number(value.replace(/\D/g, '')) || 0 })}
         keyboardType="number-pad"

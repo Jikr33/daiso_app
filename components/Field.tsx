@@ -13,6 +13,7 @@ type FieldProps = {
   keyboardType?: KeyboardTypeOptions;
   maxLength?: number;
   editable?: boolean;
+  secureTextEntry?: boolean;
 };
 
 export function Field({
@@ -26,6 +27,7 @@ export function Field({
   keyboardType,
   maxLength,
   editable = true,
+  secureTextEntry = false,
 }: FieldProps) {
   const [focused, setFocused] = useState(false);
 
@@ -41,6 +43,7 @@ export function Field({
         keyboardType={keyboardType}
         maxLength={maxLength}
         editable={editable}
+        secureTextEntry={secureTextEntry}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         style={[

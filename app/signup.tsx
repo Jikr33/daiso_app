@@ -99,7 +99,7 @@ export default function SignupScreen() {
             placeholder="you@example.com"
             hint={method === 'phone' ? t('auth_email_hint') : undefined}
           />
-          <Field label={t('auth_new_password')} value={password} onChangeText={setPassword} hint={t('auth_password_hint')} />
+          <Field label={t('auth_new_password')} value={password} onChangeText={setPassword} hint={t('auth_password_hint')} secureTextEntry />
           {error ? <Text style={styles.error}>{t(error)}</Text> : null}
           <PrimaryButton
             label={submitting ? t('auth_creating') : t('auth_signup_button')}

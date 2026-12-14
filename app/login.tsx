@@ -73,6 +73,7 @@ export default function LoginScreen() {
             value={password}
             onChangeText={setPassword}
             placeholder="••••••"
+            secureTextEntry
           />
           {error ? <Text style={styles.error}>{t(error)}</Text> : null}
           <PrimaryButton

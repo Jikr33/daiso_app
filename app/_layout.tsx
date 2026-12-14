@@ -62,7 +62,6 @@ export default function RootLayout() {
               <Stack.Screen name="signup" />
               <Stack.Screen name="forgot-password" />
               <Stack.Screen name="complete-profile" />
-              <Stack.Screen name="verify-phone" />
               <Stack.Screen name="edit-profile" />
               <Stack.Screen name="my-orders" />
               <Stack.Screen name="legal/[doc]" />
