@@ -1,0 +1,169 @@
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { Session, User } from '@supabase/supabase-js';
+import { fetchProfile, saveProfile } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
+import type { Profile } from '@/lib/types';
+
+export type AuthErrorKey =
+  | 'auth_err_exists'
+  | 'auth_err_invalid'
+  | 'auth_err_network'
+  | 'auth_err_confirm'
+  | 'auth_err_generic';
+
+export type AuthResult = { error: AuthErrorKey | null };
+
+const PHONE_SIGNIN_DOMAIN = 'phone.daisomall.app';
+
+export function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  return digits.length === 8 ? `976${digits}` : digits;
+}
+
+function phoneSigninEmail(phone: string): string {
+  return `${normalizePhoneDigits(phone)}@${PHONE_SIGNIN_DOMAIN}`;
+}
+
+function mapAuthError(message: string): AuthErrorKey {
+  const lower = message.toLowerCase();
+  if (lower.includes('already registered') || lower.includes('already been registered')) return 'auth_err_exists';
+  if (lower.includes('invalid login credentials')) return 'auth_err_invalid';
+  if (lower.includes('failed to fetch') || lower.includes('network')) return 'auth_err_network';
+  return 'auth_err_generic';
+}
+
+type ProfileDetails = {
+  fullName: string;
+  phone: string;
+  contactEmail: string | null;
+};
+
+async function createAccount(signinEmail: string, password: string, details: ProfileDetails): Promise<AuthResult> {
+  const { data, error } = await supabase.auth.signUp({ email: signinEmail, password });
+  if (error) return { error: mapAuthError(error.message) };
+  if (!data.user || !data.session) return { error: 'auth_err_confirm' };
+  const saved = await saveProfile({ id: data.user.id, ...details });
+  if (saved.error) return { error: 'auth_err_generic' };
+  return { error: null };
+}
+
+export function signUpWithPhone(details: ProfileDetails, password: string): Promise<AuthResult> {
+  return createAccount(phoneSigninEmail(details.phone), password, details);
+}
+
+export function signUpWithEmail(email: string, details: ProfileDetails, password: string): Promise<AuthResult> {
+  return createAccount(email, password, details);
+}
+
+async function signIn(email: string, password: string): Promise<AuthResult> {
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  return { error: error ? mapAuthError(error.message) : null };
+}
+
+export function signInWithPhone(phone: string, password: string): Promise<AuthResult> {
+  return signIn(phoneSigninEmail(phone), password);
+}
+
+export function signInWithEmail(email: string, password: string): Promise<AuthResult> {
+  return signIn(email, password);
+}
+
+export async function signInWithGoogle(): Promise<AuthResult> {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.origin },
+  });
+  return { error: error ? 'auth_err_generic' : null };
+}
+
+export async function sendPasswordReset(email: string): Promise<AuthResult> {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+  return { error: error ? mapAuthError(error.message) : null };
+}
+
+export async function setNewPassword(password: string): Promise<AuthResult> {
+  const { error } = await supabase.auth.updateUser({ password });
+  return { error: error ? mapAuthError(error.message) : null };
+}
+
+export async function signOut(): Promise<void> {
+  await supabase.auth.signOut();
+}
+
+export async function deleteAccount(): Promise<AuthResult> {
+  const { error } = await supabase.functions.invoke('delete-account');
+  if (error) return { error: 'auth_err_generic' };
+  await supabase.auth.signOut();
+  return { error: null };
+}
+
+type AuthContextValue = {
+  user: User | null;
+  profile: Profile | null;
+  loading: boolean;
+  recovering: boolean;
+  setRecovering: (value: boolean) => void;
+  refreshProfile: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [recovering, setRecovering] = useState(false);
+
+  const loadProfile = useCallback(async (userId: string | null) => {
+    if (!userId) {
+      setProfile(null);
+      return;
+    }
+    const result = await fetchProfile(userId);
+    setProfile(result.error ? null : result.data);
+  }, []);
+
+  useEffect(() => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      (async () => {
+        setSession(nextSession);
+        if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+        if (event === 'SIGNED_OUT') setRecovering(false);
+        await loadProfile(nextSession?.user.id ?? null);
+        setLoading(false);
+      })();
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [loadProfile]);
+
+  const refreshProfile = useCallback(() => loadProfile(session?.user.id ?? null), [loadProfile, session]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user: session?.user ?? null,
+      profile,
+      loading,
+      recovering,
+      setRecovering,
+      refreshProfile,
+    }),
+    [session, profile, loading, recovering, refreshProfile],
+  );
+
+  return createElement(AuthContext.Provider, { value }, children);
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  return context;
+}

@@ -1,0 +1,184 @@
+import { supabase } from '@/lib/supabase';
+import type {
+  CartItem,
+  Category,
+  FreightType,
+  Fulfillment,
+  MyOrder,
+  OrderDetails,
+  PaymentMethod,
+  PlacedOrder,
+  Product,
+  Profile,
+  ShippingRate,
+} from '@/lib/types';
+
+export type ApiResult<T> = { data: T; error: null } | { data: null; error: string };
+
+const CATALOG_ERROR = 'catalog_error';
+
+export async function fetchProducts(): Promise<ApiResult<Product[]>> {
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .order('created_at', { ascending: true });
+  if (error) return { data: null, error: CATALOG_ERROR };
+  return { data: (data ?? []) as Product[], error: null };
+}
+
+export async function fetchProductById(id: string): Promise<ApiResult<Product | null>> {
+  const { data, error } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
+  if (error) return { data: null, error: CATALOG_ERROR };
+  return { data: (data as Product | null) ?? null, error: null };
+}
+
+export async function fetchShippingRates(): Promise<ApiResult<ShippingRate[]>> {
+  const { data, error } = await supabase.from('shipping_rates').select('*');
+  if (error) return { data: null, error: CATALOG_ERROR };
+  return { data: (data ?? []) as ShippingRate[], error: null };
+}
+
+export function filterByCategory(products: Product[], category: Category | 'all'): Product[] {
+  return category === 'all' ? products : products.filter((product) => product.category === category);
+}
+
+export type PlaceOrderInput = {
+  name: string;
+  phone: string;
+  fulfillment: Fulfillment;
+  pickupStore: string;
+  address: string;
+  freightType: FreightType | null;
+  items: CartItem[];
+};
+
+export async function placeOrder(input: PlaceOrderInput): Promise<ApiResult<PlacedOrder>> {
+  const { data, error } = await supabase.rpc('place_order', {
+    p_customer_name: input.name,
+    p_phone: input.phone,
+    p_fulfillment: input.fulfillment,
+    p_pickup_store: input.pickupStore,
+    p_address: input.address,
+    p_freight_type: input.freightType ?? '',
+    p_items: input.items.map((item) => ({
+      product_id: item.productId,
+      quantity: item.quantity,
+    })),
+  });
+  if (error) return { data: null, error: error.message };
+  if (!isPlacedOrder(data)) return { data: null, error: 'invalid_response' };
+  return { data, error: null };
+}
+
+export async function lookupOrder(orderNumber: string, phone: string): Promise<ApiResult<OrderDetails | null>> {
+  const { data, error } = await supabase.rpc('lookup_order', {
+    p_order_number: orderNumber,
+    p_phone: phone,
+  });
+  if (error) return { data: null, error: error.message };
+  if (data === null) return { data: null, error: null };
+  if (!isOrderDetails(data)) return { data: null, error: 'invalid_response' };
+  return { data, error: null };
+}
+
+export type SupportRequestInput = {
+  orderNumber: string;
+  phone: string;
+  requestType: 'cancel' | 'return' | 'other';
+  message: string;
+};
+
+export async function submitSupportRequest(input: SupportRequestInput): Promise<ApiResult<true>> {
+  const { error } = await supabase.from('support_requests').insert({
+    order_number: input.orderNumber || null,
+    phone: input.phone,
+    request_type: input.requestType,
+    message: input.message,
+  });
+  if (error) return { data: null, error: error.message };
+  return { data: true, error: null };
+}
+
+export async function fetchProfile(userId: string): Promise<ApiResult<Profile | null>> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, phone, contact_email')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) return { data: null, error: CATALOG_ERROR };
+  return { data: (data as Profile | null) ?? null, error: null };
+}
+
+export type SaveProfileInput = {
+  id: string;
+  fullName: string;
+  phone: string;
+  contactEmail: string | null;
+};
+
+export async function saveProfile(input: SaveProfileInput): Promise<ApiResult<true>> {
+  const { error } = await supabase.from('profiles').upsert({
+    id: input.id,
+    full_name: input.fullName,
+    phone: input.phone,
+    contact_email: input.contactEmail,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) return { data: null, error: error.message };
+  return { data: true, error: null };
+}
+
+export async function fetchMyOrders(): Promise<ApiResult<MyOrder[]>> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select(
+      'order_number, status, fulfillment, total_mnt, created_at, order_items(product_name_en, product_name_mn, unit_price_mnt, quantity)',
+    )
+    .order('created_at', { ascending: false });
+  if (error) return { data: null, error: CATALOG_ERROR };
+  return { data: (data ?? []) as MyOrder[], error: null };
+}
+
+export async function fetchPaymentSettings(): Promise<ApiResult<Record<string, string>>> {
+  const { data, error } = await supabase.from('payment_settings').select('key, value');
+  if (error) return { data: null, error: CATALOG_ERROR };
+  const settings: Record<string, string> = {};
+  for (const row of (data ?? []) as { key: string; value: string }[]) {
+    settings[row.key] = row.value;
+  }
+  return { data: settings, error: null };
+}
+
+export type ReportPaymentInput = {
+  orderNumber: string;
+  phone: string;
+  method: PaymentMethod;
+};
+
+export async function reportPayment(input: ReportPaymentInput): Promise<ApiResult<true>> {
+  const { error } = await supabase.rpc('report_payment', {
+    p_order_number: input.orderNumber,
+    p_phone: input.phone,
+    p_method: input.method,
+  });
+  if (error) return { data: null, error: error.message };
+  return { data: true, error: null };
+}
+
+function isPlacedOrder(value: unknown): value is PlacedOrder {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PlacedOrder).order_number === 'string' &&
+    typeof (value as PlacedOrder).total_mnt === 'number'
+  );
+}
+
+function isOrderDetails(value: unknown): value is OrderDetails {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as OrderDetails).order_number === 'string' &&
+    Array.isArray((value as OrderDetails).items)
+  );
+}
