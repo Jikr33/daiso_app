@@ -8,11 +8,19 @@ const MAX_QUANTITY = 99;
 type CartContextValue = {
   items: CartItem[];
   itemCount: number;
-  addItem: (productId: string, quantity?: number) => void;
-  setQuantity: (productId: string, quantity: number) => void;
-  removeItem: (productId: string) => void;
+  addItem: (productId: string, quantity?: number, variantId?: string | null) => void;
+  setQuantity: (productId: string, quantity: number, variantId?: string | null) => void;
+  removeItem: (productId: string, variantId?: string | null) => void;
   clear: () => void;
 };
+
+/**
+ * Line identity: product + optional variant (Option B). Legacy stored carts
+ * (no variantId) keep working: undefined maps to the same '' key.
+ */
+function lineKey(productId: string, variantId?: string | null): string {
+  return `${productId}:${variantId ?? ''}`;
+}
 
 const CartContext = createContext<CartContextValue | null>(null);
 
@@ -29,28 +37,38 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (loaded) writeJson(CART_KEY, items);
   }, [items, loaded]);
 
-  const addItem = useCallback((productId: string, quantity = 1) => {
+  const addItem = useCallback((productId: string, quantity = 1, variantId?: string | null) => {
     const amount = Math.min(Math.max(Math.round(quantity), 1), MAX_QUANTITY);
+    const key = lineKey(productId, variantId);
     setItems((current) => {
-      const existing = current.find((item) => item.productId === productId);
-      if (!existing) return [...current, { productId, quantity: amount }];
+      const existing = current.find((item) => lineKey(item.productId, item.variantId) === key);
+      if (!existing) return [...current, { productId, variantId: variantId ?? null, quantity: amount }];
       return current.map((item) =>
-        item.productId === productId
+        lineKey(item.productId, item.variantId) === key
           ? { ...item, quantity: Math.min(item.quantity + amount, MAX_QUANTITY) }
           : item,
       );
     });
   }, []);
 
-  const setQuantity = useCallback((productId: string, quantity: number) => {
-    const next = Math.min(Math.max(Math.round(quantity), 1), MAX_QUANTITY);
-    setItems((current) =>
-      current.map((item) => (item.productId === productId ? { ...item, quantity: next } : item)),
-    );
-  }, []);
+  const setQuantity = useCallback(
+    (productId: string, quantity: number, variantId?: string | null) => {
+      const next = Math.min(Math.max(Math.round(quantity), 1), MAX_QUANTITY);
+      const key = lineKey(productId, variantId);
+      setItems((current) =>
+        current.map((item) =>
+          lineKey(item.productId, item.variantId) === key ? { ...item, quantity: next } : item,
+        ),
+      );
+    },
+    [],
+  );
 
-  const removeItem = useCallback((productId: string) => {
-    setItems((current) => current.filter((item) => item.productId !== productId));
+  const removeItem = useCallback((productId: string, variantId?: string | null) => {
+    const key = lineKey(productId, variantId);
+    setItems((current) =>
+      current.filter((item) => lineKey(item.productId, item.variantId) !== key),
+    );
   }, []);
 
   const clear = useCallback(() => setItems([]), []);

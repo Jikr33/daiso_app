@@ -31,7 +31,10 @@ export function productImage(product: Pick<Product, 'image'>): string | null {
   return image ? image : null;
 }
 
-/** Category order and Korean names mirror the live `categories` table. */
+/**
+ * Category codes match the distinct values of products.categoryLargeCd in the
+ * live database (verified: exactly A-I + NEW, no others, none null).
+ */
 export const CATEGORY_CODES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'NEW'] as const;
 
 export const CATEGORY_NAME_KO: Record<string, string> = {

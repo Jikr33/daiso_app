@@ -1,5 +1,9 @@
 import { supabase } from '@/lib/supabase';
+import { buildPlaceOrderItems } from '@/lib/commerce';
 import type {
+  Address,
+  AddressInput,
+  Brand,
   CartItem,
   FreightType,
   Fulfillment,
@@ -7,7 +11,10 @@ import type {
   OrderDetails,
   PaymentMethod,
   PlacedOrder,
+  ProductImage,
+  ProductVariant,
   Profile,
+  Review,
   ShippingRate,
 } from '@/lib/types';
 
@@ -92,10 +99,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ApiResult<Plac
     p_pickup_store: input.pickupStore,
     p_address: input.address,
     p_freight_type: input.freightType ?? '',
-    p_items: input.items.map((item) => ({
-      product_id: item.productId,
-      quantity: item.quantity,
-    })),
+    p_items: buildPlaceOrderItems(input.items),
   });
   if (error) return { data: null, error: error.message };
   if (!isPlacedOrder(data)) return { data: null, error: 'invalid_response' };
@@ -183,6 +187,120 @@ export async function reportPayment(input: ReportPaymentInput): Promise<ApiResul
     p_phone: input.phone,
     p_method: input.method,
   });
+  if (error) return { data: null, error: error.message };
+  return { data: true, error: null };
+}
+
+// ---------------------------------------------------------------------------
+// Option B normalized commerce: brands, variants, images, addresses, reviews.
+// All reads are public/RLS-scoped; all writes derive the owner from the
+// signed-in session (never from a client-supplied user_id).
+// ---------------------------------------------------------------------------
+
+export async function fetchBrands(): Promise<ApiResult<Brand[]>> {
+  const { data, error } = await supabase
+    .from('brands')
+    .select('id, slug, name_en, name_mn')
+    .order('name_en', { ascending: true });
+  if (error) {
+    if (isRelationMissing(error)) return { data: [], error: null };
+    return { data: null, error: CATALOG_ERROR };
+  }
+  return { data: (data ?? []) as Brand[], error: null };
+}
+
+export async function fetchProductVariants(productId: string): Promise<ApiResult<ProductVariant[]>> {
+  const { data, error } = await supabase
+    .from('product_variants')
+    .select('*')
+    .eq('product_id', productId)
+    .eq('is_active', true)
+    .order('sort_order', { ascending: true });
+  if (error) {
+    if (isRelationMissing(error)) return { data: [], error: null };
+    return { data: null, error: CATALOG_ERROR };
+  }
+  return { data: (data ?? []) as ProductVariant[], error: null };
+}
+
+export async function fetchProductImages(productId: string): Promise<ApiResult<ProductImage[]>> {
+  const { data, error } = await supabase
+    .from('product_images')
+    .select('*')
+    .eq('product_id', productId)
+    .order('sort_order', { ascending: true });
+  if (error) {
+    if (isRelationMissing(error)) return { data: [], error: null };
+    return { data: null, error: CATALOG_ERROR };
+  }
+  return { data: (data ?? []) as ProductImage[], error: null };
+}
+
+export async function fetchReviews(productId: string): Promise<ApiResult<Review[]>> {
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('id, product_id, user_id, rating, comment, created_at')
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    if (isRelationMissing(error)) return { data: [], error: null };
+    return { data: null, error: CATALOG_ERROR };
+  }
+  return { data: (data ?? []) as Review[], error: null };
+}
+
+export type ReviewInput = {
+  productId: string;
+  rating: number;
+  comment: string | null;
+};
+
+export async function submitReview(input: ReviewInput): Promise<ApiResult<true>> {
+  const { data: session } = await supabase.auth.getSession();
+  const userId = session.session?.user?.id;
+  if (!userId) return { data: null, error: 'not_signed_in' };
+  const { error } = await supabase.from('reviews').upsert(
+    {
+      product_id: input.productId,
+      user_id: userId,
+      rating: input.rating,
+      comment: input.comment,
+    },
+    { onConflict: 'product_id,user_id' },
+  );
+  if (error) return { data: null, error: error.message };
+  return { data: true, error: null };
+}
+
+/** Saved delivery addresses for the signed-in account (RLS-scoped by auth.uid()). */
+export async function fetchAddresses(): Promise<ApiResult<Address[]>> {
+  const { data, error } = await supabase
+    .from('addresses')
+    .select('id, label, recipient_name, phone, address_line, city, district, notes, is_default')
+    .order('is_default', { ascending: false })
+    .order('created_at', { ascending: false });
+  if (error) {
+    if (isRelationMissing(error)) return { data: [], error: null };
+    return { data: null, error: CATALOG_ERROR };
+  }
+  return { data: (data ?? []) as Address[], error: null };
+}
+
+export async function saveAddress(input: AddressInput): Promise<ApiResult<Address>> {
+  const { data: session } = await supabase.auth.getSession();
+  const userId = session.session?.user?.id;
+  if (!userId) return { data: null, error: 'not_signed_in' };
+  const { data, error } = await supabase
+    .from('addresses')
+    .insert({ ...input, user_id: userId })
+    .select('id, label, recipient_name, phone, address_line, city, district, notes, is_default')
+    .single();
+  if (error) return { data: null, error: error.message };
+  return { data: data as Address, error: null };
+}
+
+export async function deleteAddress(addressId: string): Promise<ApiResult<true>> {
+  const { error } = await supabase.from('addresses').delete().eq('id', addressId);
   if (error) return { data: null, error: error.message };
   return { data: true, error: null };
 }

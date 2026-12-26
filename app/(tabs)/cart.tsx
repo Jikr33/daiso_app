@@ -14,7 +14,7 @@ import { useLanguage } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import type { Product } from '@/lib/types';
 
-type CartLine = { product: Product; quantity: number };
+type CartLine = { product: Product; quantity: number; variantId: string | null };
 
 export default function CartScreen() {
   const router = useRouter();
@@ -24,7 +24,7 @@ export default function CartScreen() {
 
   const lines: CartLine[] = items.flatMap((item) => {
     const product = products.find((candidate) => candidate.product_id === item.productId);
-    return product ? [{ product, quantity: item.quantity }] : [];
+    return product ? [{ product, quantity: item.quantity, variantId: item.variantId ?? null }] : [];
   });
   const priceReady = rateStatus === 'ready' && rate !== null;
   const subtotal = priceReady
@@ -63,10 +63,10 @@ export default function CartScreen() {
           <ErrorState message={t('load_error')} onRetry={refresh} />
         ) : (
           <>
-            {lines.map(({ product, quantity }) => {
+            {lines.map(({ product, quantity, variantId }) => {
               const name = product.name;
               return (
-                <Card key={product.product_id} style={styles.line}>
+                <Card key={`${product.product_id}:${variantId ?? ''}`} style={styles.line}>
                   <View style={styles.thumb}>
                     <ProductImage category={product.categoryLargeCd} imageUrl={product.image} compact />
                   </View>
@@ -87,11 +87,11 @@ export default function CartScreen() {
                       <QuantityStepper
                         label={name}
                         value={quantity}
-                        onChange={(next) => setQuantity(product.product_id, next)}
+                        onChange={(next) => setQuantity(product.product_id, next, variantId)}
                       />
                       <Text
                         accessibilityRole="button"
-                        onPress={() => removeItem(product.product_id)}
+                        onPress={() => removeItem(product.product_id, variantId)}
                         style={styles.remove}>
                         {t('cart_remove')}
                       </Text>

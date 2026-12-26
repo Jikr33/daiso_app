@@ -47,6 +47,9 @@ export type OrderItemView = {
   quantity: number;
   line_total_krw: number;
   line_total_mnt: number;
+  /** Option B variant snapshot; null on legacy order rows. */
+  variant_label?: string | null;
+  variant_sku?: string | null;
 };
 
 export type OrderDetails = {
@@ -76,6 +79,9 @@ export type MyOrderItem = {
   unit_price_mnt: number;
   quantity: number;
   line_total_mnt: number;
+  /** Option B variant snapshot; null/absent on legacy order rows. */
+  variant_label?: string | null;
+  variant_sku?: string | null;
 };
 
 export type MyOrder = {
@@ -98,5 +104,77 @@ export type SupportRequest = {
 
 export type CartItem = {
   productId: string;
+  /** Option B: chosen variant, when the product core defines one. */
+  variantId?: string | null;
   quantity: number;
+};
+
+// ---------------------------------------------------------------------------
+// Option B normalized commerce (DAISO-OPTION-B-NORMALIZED-2026-12-26).
+// These mirror supabase/migrations/20261226100000_option_b_commerce_core.sql
+// and 20261226100100_option_b_addresses_orders_reviews.sql.
+// ---------------------------------------------------------------------------
+
+export type Brand = {
+  id: string;
+  slug: string;
+  name_en: string;
+  name_mn: string;
+};
+
+export type ProductVariant = {
+  id: string;
+  /** Commerce key: the same text product_id the cart and order_items use. */
+  product_id: string;
+  sku: string | null;
+  size: string | null;
+  color_en: string | null;
+  color_mn: string | null;
+  /** KRW; null means "inherit the product base price" (money: price x rate). */
+  price_krw: number | null;
+  stock: number;
+  image_url: string | null;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type ProductImage = {
+  id: string;
+  product_id: string;
+  url: string;
+  alt_en: string | null;
+  alt_mn: string | null;
+  sort_order: number;
+};
+
+export type Address = {
+  id: string;
+  label: string | null;
+  recipient_name: string;
+  phone: string;
+  address_line: string;
+  city: string | null;
+  district: string | null;
+  notes: string | null;
+  is_default: boolean;
+};
+
+export type AddressInput = {
+  label: string | null;
+  recipient_name: string;
+  phone: string;
+  address_line: string;
+  city: string | null;
+  district: string | null;
+  notes: string | null;
+  is_default: boolean;
+};
+
+export type Review = {
+  id: string;
+  product_id: string;
+  user_id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
 };
