@@ -20,4 +20,21 @@ export default defineConfig({
     stdout: 'ignore',
     stderr: 'pipe',
   },
+  // Minimal mobile device-emulation project (uncommitted, DAISO-REWRITE-01).
+  // Runs the same spec set with mobile viewport + touch emulation.
+  // Shares the same Expo dev server and test spec; only the "use" profile differs.
+  projects: [
+    {
+      name: 'mobile',
+      use: {
+        // Approximate Nexus 5 profile (width ~360px, height ~640px).
+        viewport: { width: 360, height: 640 },
+        deviceScaleFactor: 2.0,
+        isMobile: true,
+        hasTouch: true,
+        // NOTE: full Android emulator requires Playwright Android build +
+        // expo-go on the emulator; this config is a best-effort mobile profile.
+      },
+    },
+  ],
 });

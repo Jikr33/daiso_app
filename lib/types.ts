@@ -7,6 +7,8 @@ export type Product = {
   price: number;
   image: string | null;
   sold_out: number | null;
+  /** Server stock count; null/missing = unknown (available), 0 = sold out. */
+  quantity: number | null;
   categoryLargeCd: string | null;
   isNew: number | null;
   pickupAvailable: number | null;
@@ -16,7 +18,7 @@ export type Product = {
   deliveryMass: number | null;
 };
 
-export type FreightType = 'land' | 'air';
+export type FreightType = 'land' | 'air' | 'express_land';
 
 export type ShippingRate = {
   freight_type: FreightType;
@@ -27,7 +29,7 @@ export type ShippingRate = {
 
 export type Fulfillment = 'pickup' | 'delivery';
 
-export type PaymentMethod = 'bank_transfer' | 'qpay';
+export type PaymentMethod = 'bank_transfer' | 'qpay' | 'google_pay';
 
 export type PlacedOrder = {
   order_number: string;

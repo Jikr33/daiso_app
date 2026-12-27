@@ -1,9 +1,13 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readJson, writeJson } from '@/lib/storage';
+import { MAX_PER_ORDER } from '@/lib/quantity';
 import type { CartItem } from '@/lib/types';
 
 const CART_KEY = 'daisomall.cart';
-const MAX_QUANTITY = 99;
+// DAISO-REWRITE-05: the flat per-line cap is the spec's 1000; per-product
+// clamping against products.quantity happens at the call sites that know the
+// product (product page, cart screen) and again server-side in place_order.
+const MAX_QUANTITY = MAX_PER_ORDER;
 
 type CartContextValue = {
   items: CartItem[];

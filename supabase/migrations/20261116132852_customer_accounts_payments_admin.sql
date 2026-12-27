@@ -97,7 +97,10 @@ INSERT INTO payment_settings (key, value) VALUES
   ('bank_name', ''),
   ('bank_account_number', ''),
   ('bank_account_holder', ''),
-  ('qpay_instructions', '')
+  ('qpay_instructions', ''),
+  ('google_pay_merchant_id', ''),
+  ('google_pay_currency_code', ''),
+  ('google_pay_placeholder_mode', 'test')
 ON CONFLICT (key) DO NOTHING;
 
 DROP POLICY IF EXISTS "anon_select_payment_settings" ON payment_settings;

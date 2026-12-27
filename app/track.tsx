@@ -81,7 +81,7 @@ export default function TrackOrderScreen() {
                 <Text style={styles.orderNumber}>{order.order_number}</Text>
                 <StatusBadge status={order.status} />
               </View>
-              <Text style={styles.meta}>{formatDate(order.created_at, language)}</Text>
+              <Text style={styles.meta}>{formatDate(order.created_at, language === 'ko' ? 'en' : language)}</Text>
               <View style={styles.divider} />
               <OrderTimeline status={order.status} fulfillment={order.fulfillment} />
             </Card>

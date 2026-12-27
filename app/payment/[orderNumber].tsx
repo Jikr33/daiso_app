@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { fetchPaymentSettings, lookupOrder, reportPayment } from '@/lib/api';
 import { formatMnt } from '@/lib/format';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
+import { PAY_AT_ARRIVAL_BOTH } from '@/lib/shipping';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 import type { OrderDetails, PaymentMethod } from '@/lib/types';
 
@@ -181,6 +182,9 @@ export default function PaymentScreen() {
             <Text style={styles.total}>{formatMnt(order.total_mnt)}</Text>
           </View>
           <Text style={styles.note}>{t('payment_amount_note')}</Text>
+          {order.fulfillment === 'delivery' ? (
+            <Text style={styles.note}>{PAY_AT_ARRIVAL_BOTH}</Text>
+          ) : null}
         </Card>
 
         {settingsUnavailable ? (

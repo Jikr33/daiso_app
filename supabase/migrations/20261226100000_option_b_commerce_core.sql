@@ -29,14 +29,14 @@ BEGIN
     RAISE EXCEPTION 'option_b_precondition_failed: public.products.product_id (text) not found';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint c
-    JOIN pg_class t ON t.oid = c.conrelid
+    -- Uniqueness may be enforced by a UNIQUE constraint or a bare UNIQUE
+    -- index; both satisfy the FK below (live prod uses a unique index).
+    SELECT 1 FROM pg_index i
+    JOIN pg_class t ON t.oid = i.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
+    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
     WHERE n.nspname = 'public' AND t.relname = 'products'
-      AND c.contype = 'u'
-      AND (SELECT array_agg(attname ORDER BY attnum) FROM unnest(c.conkey) k
-           JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k)
-        = ARRAY['product_id']
+      AND i.indisunique AND i.indnkeyatts = 1 AND a.attname = 'product_id'
   ) THEN
     RAISE EXCEPTION 'option_b_precondition_failed: public.products.product_id is not UNIQUE';
   END IF;

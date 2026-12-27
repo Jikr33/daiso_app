@@ -1,43 +1,91 @@
+import { createContext, useContext, type ReactNode } from 'react';
 import { useRouter } from 'expo-router';
-import { Search } from 'lucide-react-native';
+import { Heart, Search } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Logo } from '@/components/Logo';
-import { SegmentedControl } from '@/components/SegmentedControl';
-import { useLanguage, type Language } from '@/lib/i18n';
+import { useFavorites } from '@/lib/favorites-store';
+import { useLanguage } from '@/lib/i18n';
 import { colors, spacing, typography } from '@/constants/theme';
 
+/**
+ * True while the root layout renders the fixed global header (mobile TopBar
+ * or desktop navbar) above the navigator. In-page `<TopBar />` calls then
+ * render nothing so screens never duplicate the header.
+ */
+const GlobalTopBarContext = createContext(false);
+
+export function GlobalTopBarProvider({ children }: { children: ReactNode }) {
+  return <GlobalTopBarContext.Provider value={true}>{children}</GlobalTopBarContext.Provider>;
+}
+
+/** Mobile fixed top bar: brand, search and language switcher under the status bar. */
 export function TopBar() {
+  const suppliedGlobally = useContext(GlobalTopBarContext);
+  if (suppliedGlobally) return null;
+  return <TopBarContent />;
+}
+
+function TopBarContent() {
   const router = useRouter();
-  const { t, language, setLanguage } = useLanguage();
+  const { t } = useLanguage();
+  const { count: favoriteCount } = useFavorites();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const compact = width < 400;
 
   return (
-    <View style={[styles.bar, { paddingTop: Math.max(insets.top, compact ? 10 : 12) }]}>
-      <Logo height={compact ? 28 : 30} />
-      <View style={styles.actions}>
+    <View testID="mobile-top-bar" style={[styles.bar, { paddingTop: insets.top }]}>
+      <View style={styles.barRow}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('search_title')}
-          onPress={() => router.push('/search')}
-          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-            styles.iconButton,
-            hovered && styles.iconButtonHovered,
-            pressed && styles.iconButtonPressed,
-          ]}>
-          <Search size={compact ? 20 : 22} color={colors.neutral900} strokeWidth={2} />
+          accessibilityRole="link"
+          accessibilityLabel="Daiso Mall home"
+          testID="mobile-top-bar-brand"
+          onPress={() => router.navigate('/')}
+          style={({ pressed }: { pressed: boolean }) => [styles.brand, pressed && styles.pressed]}>
+          <Logo height={compact ? 28 : 30} />
         </Pressable>
-        <View style={[styles.toggle, compact && styles.toggleCompact]}>
-          <SegmentedControl<Language>
-            options={[
-              { value: 'en', label: 'EN' },
-              { value: 'mn', label: 'MN' },
-            ]}
-            value={language}
-            onChange={setLanguage}
-          />
+        <View style={styles.actions}>
+          {/* DAISO-REWRITE-08: favorites link with live count badge. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              favoriteCount > 0 ? `${t('favorites_title')} (${favoriteCount})` : t('favorites_title')
+            }
+            testID="mobile-top-bar-favorites"
+            onPress={() => router.push('/favorites')}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.iconButton,
+              hovered && styles.iconButtonHovered,
+              pressed && styles.pressed,
+            ]}>
+            <View>
+              <Heart size={compact ? 20 : 22} color={colors.neutral900} strokeWidth={2} />
+              {favoriteCount > 0 ? (
+                <View style={styles.heartBadge} testID="mobile-top-bar-favorites-count">
+                  <Text style={styles.heartBadgeText}>
+                    {favoriteCount > 9 ? '9+' : String(favoriteCount)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('search_title')}
+            testID="mobile-top-bar-search"
+            onPress={() => router.push('/shop')}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.iconButton,
+              hovered && styles.iconButtonHovered,
+              pressed && styles.pressed,
+            ]}>
+            <Search size={compact ? 20 : 22} color={colors.neutral900} strokeWidth={2} />
+          </Pressable>
+          <View style={[styles.toggle, compact && styles.toggleCompact]} testID="mobile-top-bar-language">
+            <LanguageSwitcher />
+          </View>
         </View>
       </View>
     </View>
@@ -66,15 +114,27 @@ export function BackLink({ label, onPress }: { label: string; onPress: () => voi
 
 const styles = StyleSheet.create({
   bar: {
+    backgroundColor: colors.background,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.neutral200,
+    zIndex: 10,
+  },
+  barRow: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.xs,
-    backgroundColor: colors.background,
+  },
+  brand: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   toggle: {
-    width: 120,
+    width: 150,
+  },
+  toggleCompact: {
+    width: 138,
   },
   actions: {
     flexDirection: 'row',
@@ -95,11 +155,27 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.primaryTint,
   },
-  iconButtonPressed: {
-    transform: [{ scale: 0.96 }],
+  heartBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -6,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
   },
-  toggleCompact: {
-    width: 104,
+  heartBadgeText: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.97 }],
   },
   titleWrap: {
     gap: 4,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -7,6 +7,7 @@ import { SegmentedControl } from '@/components/SegmentedControl';
 import { TextLink } from '@/components/TextLink';
 import { BackLink, ScreenTitle, TopBar } from '@/components/ScreenHeader';
 import { signInWithEmail, signInWithGoogle, signInWithPhone } from '@/lib/auth';
+import { resolvePostAuthRedirect } from '@/lib/signup-form';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 
@@ -17,6 +18,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginScreen() {
   const router = useRouter();
+  // Optional ?redirect=/path returns the user to the page they came from.
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { t } = useLanguage();
   const [method, setMethod] = useState<Method>('phone');
   const [identifier, setIdentifier] = useState('');
@@ -36,7 +39,7 @@ export default function LoginScreen() {
       method === 'phone' ? await signInWithPhone(value, password) : await signInWithEmail(value, password);
     setSubmitting(false);
     if (result.error) return setError(result.error);
-    router.replace('/(tabs)/account');
+    router.replace(resolvePostAuthRedirect(redirect) as Parameters<typeof router.replace>[0]);
   };
 
   const continueWithGoogle = async () => {

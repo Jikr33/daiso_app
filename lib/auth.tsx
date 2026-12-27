@@ -10,8 +10,9 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
-import { fetchProfile, saveProfile } from '@/lib/api';
+import { fetchProfile, saveProfile, invalidateMyOrders } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
+import { getGuestId, rotateGuestId } from '@/lib/identity';
 import type { Profile } from '@/lib/types';
 
 export type AuthErrorKey =
@@ -54,11 +55,17 @@ type ProfileDetails = {
 };
 
 async function createAccount(signinEmail: string, password: string, details: ProfileDetails): Promise<AuthResult> {
+  // DAISO-REWRITE-03: signup never blocks on email confirmation. When the
+  // server issues a session immediately (confirmation disabled/optional) the
+  // user lands logged-in and the profile row is written under that session.
+  // When confirmation is required by policy (session null), signup still
+  // succeeds; the profile heals after the user later confirms and signs in.
   const { data, error } = await supabase.auth.signUp({ email: signinEmail, password });
   if (error) return { error: mapAuthError(error.message) };
-  if (!data.user || !data.session) return { error: 'auth_err_confirm' };
-  const saved = await saveProfile({ id: data.user.id, ...details });
-  if (saved.error) return { error: 'auth_err_generic' };
+  if (data.session && data.user) {
+    const saved = await saveProfile({ id: data.user.id, ...details });
+    if (saved.error) return { error: 'auth_err_generic' };
+  }
   return { error: null };
 }
 
@@ -117,6 +124,45 @@ export async function deleteAccount(): Promise<AuthResult> {
   return { error: null };
 }
 
+/**
+ * Same-device claim of guest orders on sign-in (DAISO-REWRITE-01).
+ *
+ * Mirrors Cream's claim_guest_orders_by_device: requires a real session but
+ * does NOT require a verified phone or email. The guest id is rotated after a
+ * successful claim so it cannot silently re-claim future guest orders, and the
+ * orders cache is invalidated so the next refresh fetches claimed orders under
+ * the real user id. Nothing in localStorage is cleared until a heal is proven.
+ * Non-fatal: a failed claim or an undeployed RPC is swallowed and orders heal
+ * on the next refresh.
+ */
+async function maybeClaimGuestOrders(): Promise<void> {
+  let guestId: string | null = null;
+  try {
+    guestId = getGuestId();
+  } catch {
+    return;
+  }
+  if (!guestId) return;
+  try {
+    const { data, error } = await supabase.rpc('claim_guest_orders_by_device', {
+      p_device_id: guestId,
+    });
+    if (error || data == null) return;
+    const claimed =
+      typeof data === 'number'
+        ? data > 0
+        : typeof data === 'object' && 'ok' in data
+          ? (data as { ok?: number }).ok ?? false
+          : false;
+    if (claimed) {
+      rotateGuestId();
+      invalidateMyOrders();
+    }
+  } catch {
+    // Non-fatal; orders heal on next refresh.
+  }
+}
+
 type AuthContextValue = {
   user: User | null;
   profile: Profile | null;
@@ -151,7 +197,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (event === 'SIGNED_OUT') {
           setRecovering(false);
           setProfile(null);
-        } else if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
+        } else if (event === 'SIGNED_IN') {
+          await loadProfile(nextSession?.user.id ?? null);
+          await maybeClaimGuestOrders();
+        } else if (event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
           // TOKEN_REFRESHED and friends cannot change the profile row.
           await loadProfile(nextSession?.user.id ?? null);
         }

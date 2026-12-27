@@ -9,6 +9,7 @@ import { ScreenTitle, TopBar } from '@/components/ScreenHeader';
 import { useCart } from '@/lib/cart';
 import { useCatalog } from '@/lib/products-store';
 import { inStock, priceMnt } from '@/lib/catalog';
+import { maxPurchasable } from '@/lib/quantity';
 import { formatMnt } from '@/lib/format';
 import { useLanguage } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
@@ -87,6 +88,11 @@ export default function CartScreen() {
                       <QuantityStepper
                         label={name}
                         value={quantity}
+                        min={1}
+                        // DAISO-REWRITE-05: clamp to the server's stock for
+                        // this product; sold-out lines keep the stepper at 1
+                        // so the row stays visible with its out-of-stock note.
+                        max={Math.max(maxPurchasable(product), 1)}
                         onChange={(next) => setQuantity(product.product_id, next, variantId)}
                       />
                       <Text
@@ -112,7 +118,12 @@ export default function CartScreen() {
               <PrimaryButton
                 label={t('cart_checkout')}
                 onPress={() => router.push('/checkout')}
-                disabled={lines.length === 0 || !priceReady}
+                // Sold-out lines block checkout; the server revalidates
+                // quantities again in place_order (checkout maps
+                // invalid_quantity), so the client display is never trusted.
+                disabled={
+                  lines.length === 0 || !priceReady || lines.some((line) => !inStock(line.product))
+                }
               />
             </Card>
           </>

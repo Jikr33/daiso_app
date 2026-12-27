@@ -21,20 +21,26 @@ import type { Product } from '@/lib/types';
  * chunk twice in a row. Filters and search run over the local rows.
  */
 
-const CACHE_KEY = 'daiso.catalog.v1';
+const CACHE_KEY = 'daiso.catalog.v2'; // v2 adds products.quantity (DAISO-REWRITE-05)
 const CHUNK_SIZE = 3000;
 const PAGE_SIZE = 1000;
-const DEFAULT_TOTAL_CHUNKS = 22; // 65,298 rows / 3,000, replaced by the live count
+const DEFAULT_TOTAL_CHUNKS = 10; // 29,993 rows / 3,000, replaced by the live count
 const MAX_JSON_BYTES = 25 * 1024 * 1024;
 
+// Live public.products has no `quantity` column; its stock-count column is
+// `stock` (bigint, nullable → unknown/available). PostgREST aliases it to the
+// app's `quantity` field so the contract-05 rules keep one shape everywhere.
+// Selecting a non-existent `quantity` made every catalogue query fail (400
+// 42703) and left the shop grid stuck on the error state.
 const PRODUCT_COLUMNS =
-  'product_id, name, price, image, sold_out, categoryLargeCd, isNew, pickupAvailable, onlyPickup, deliveryPds, deliveryPickup, deliveryMass';
+  'product_id, name, price, image, sold_out, quantity:stock, categoryLargeCd, isNew, pickupAvailable, onlyPickup, deliveryPds, deliveryPickup, deliveryMass';
 
 type RowTuple = [
   string,
   string,
   number,
   string | null,
+  number | null,
   number | null,
   string | null,
   number | null,
@@ -63,6 +69,7 @@ function toTuple(product: Product): RowTuple {
     product.price,
     product.image,
     product.sold_out,
+    product.quantity,
     product.categoryLargeCd,
     product.isNew,
     product.pickupAvailable,
@@ -81,13 +88,14 @@ function fromTuple(row: RowTuple): Product {
     price: row[2],
     image: row[3],
     sold_out: row[4],
-    categoryLargeCd: row[5],
-    isNew: row[6],
-    pickupAvailable: row[7],
-    onlyPickup: row[8],
-    deliveryPds: row[9],
-    deliveryPickup: row[10],
-    deliveryMass: row[11],
+    quantity: row[5],
+    categoryLargeCd: row[6],
+    isNew: row[7],
+    pickupAvailable: row[8],
+    onlyPickup: row[9],
+    deliveryPds: row[10],
+    deliveryPickup: row[11],
+    deliveryMass: row[12],
   };
 }
 

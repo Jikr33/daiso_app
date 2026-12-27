@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { lookupOrder } from '@/lib/api';
 import { formatDate, formatMnt } from '@/lib/format';
 import { useLanguage } from '@/lib/i18n';
+import { methodLabel, PAY_AT_ARRIVAL_BOTH, shippingMethodForFreight } from '@/lib/shipping';
 import { colors, spacing, typography } from '@/constants/theme';
 import type { OrderDetails } from '@/lib/types';
 
@@ -77,8 +78,9 @@ export default function OrderDetailsScreen() {
 
   const { order } = state;
   const isDelivery = order.fulfillment === 'delivery';
-  const freightLabel =
-    order.freight_type === 'air' ? t('checkout_air') : order.freight_type === 'land' ? t('checkout_land') : null;
+  // The order snapshot stores the chosen method as freight_type; resolve it to
+  // the Cream-derived bilingual method name (lib/shipping.ts).
+  const shippingMethod = shippingMethodForFreight(order.freight_type);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -100,7 +102,7 @@ export default function OrderDetailsScreen() {
           <View style={styles.divider} />
           <View style={styles.row}>
             <Text style={styles.meta}>{t('confirm_date')}</Text>
-            <Text style={styles.metaStrong}>{formatDate(order.created_at, language)}</Text>
+            <Text style={styles.metaStrong}>{formatDate(order.created_at, language === 'ko' ? 'en' : language)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.meta}>{t('checkout_total')}</Text>
@@ -136,7 +138,9 @@ export default function OrderDetailsScreen() {
                 ? t('checkout_shipping_pickup')
                 : order.shipping_fee_mnt === null
                   ? t('checkout_fee_tbc')
-                  : formatMnt(order.shipping_fee_mnt)}
+                  : order.shipping_fee_mnt > 0
+                    ? formatMnt(order.shipping_fee_mnt)
+                    : t('checkout_pay_at_arrival')}
             </Text>
           </View>
           <View style={styles.row}>
@@ -148,11 +152,14 @@ export default function OrderDetailsScreen() {
         <Card>
           <Text style={styles.cardTitle}>{isDelivery ? t('confirm_deliver_to') : t('confirm_pickup_at')}</Text>
           <Text style={styles.body}>{isDelivery ? order.delivery_address : order.pickup_store}</Text>
-          {isDelivery && freightLabel ? (
+          {isDelivery && shippingMethod ? (
             <View style={styles.row}>
               <Text style={styles.meta}>{t('confirm_freight')}</Text>
-              <Text style={styles.metaStrong}>{freightLabel}</Text>
+              <Text style={styles.metaStrong}>{methodLabel(shippingMethod, language)}</Text>
             </View>
+          ) : null}
+          {isDelivery ? (
+            <Text style={styles.muted}>{PAY_AT_ARRIVAL_BOTH}</Text>
           ) : null}
         </Card>
 

@@ -87,11 +87,12 @@ CREATE POLICY "delete_own_reviews" ON reviews FOR DELETE
   TO authenticated USING (auth.uid() = user_id);
 
 -- ---------------------------------------------------------------------------
--- place_order: variant-aware, address-snapshot aware. Live behaviour preserved:
--- same 7 arguments, KRW pricing off products.price x app.exchange_rate,
--- sold_out / pickup / delivery flag checks, phone validation, DM order numbers.
+-- place_order: variant-aware, address-snapshot aware, payment-method aware.
+-- Live behaviour preserved: same 7 arguments + p_payment_method (8th arg optional);
+-- KRW pricing off products.price x app.exchange_rate, sold_out/pickup/delivery flag checks,
+-- phone validation, DM order numbers. p_payment_method accepts 'bank_transfer' | 'qpay' | 'google_pay'.
 -- ---------------------------------------------------------------------------
-DROP FUNCTION IF EXISTS place_order(text, text, text, text, text, text, jsonb);
+DROP FUNCTION IF EXISTS place_order(text, text, text, text, text, text, jsonb, jsonb);
 
 CREATE OR REPLACE FUNCTION place_order(
   p_customer_name text,
@@ -101,7 +102,8 @@ CREATE OR REPLACE FUNCTION place_order(
   p_address text,
   p_freight_type text,
   p_items jsonb,
-  p_options jsonb DEFAULT NULL
+  p_options jsonb DEFAULT NULL,
+  p_payment_method text DEFAULT 'bank_transfer'
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -128,6 +130,7 @@ DECLARE
   v_ship_name    text := NULL;
   v_ship_phone   text := NULL;
   v_ship_line    text := NULL;
+  v_payment_method text := coalesce(p_payment_method, 'bank_transfer');
   v_ship_city    text := NULL;
   v_ship_district text := NULL;
   v_uid          uuid := auth.uid();
@@ -281,7 +284,7 @@ BEGIN
     order_number, customer_name, customer_phone, fulfillment,
     pickup_store, delivery_address, freight_type,
     exchange_rate, subtotal_krw, subtotal_mnt, shipping_fee_mnt, total_mnt,
-    address_id, shipping_recipient_name, shipping_phone,
+    payment_method, address_id, shipping_recipient_name, shipping_phone,
     shipping_address_line, shipping_city, shipping_district
   ) VALUES (
     v_order_number,
@@ -294,6 +297,7 @@ BEGIN
     v_rate, v_subtotal_krw, v_subtotal_mnt,
     CASE WHEN p_fulfillment = 'delivery' THEN v_fee END,
     v_total_mnt,
+    p_payment_method,
     v_address_id, v_ship_name, v_ship_phone, v_ship_line, v_ship_city, v_ship_district
   )
   RETURNING id INTO v_order_id;

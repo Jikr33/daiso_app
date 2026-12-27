@@ -12,10 +12,12 @@ import { priceMnt } from '@/lib/catalog';
 import { useCart } from '@/lib/cart';
 import { formatMnt } from '@/lib/format';
 import { getGuestDetails, saveGuestDetails } from '@/lib/guest-details';
+import { contactAutofillFromProfile, mergeContactAutofill } from '@/lib/checkout-autofill';
 import { useAuth } from '@/lib/auth';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
+import { availableShippingMethods, methodEta, methodLabel } from '@/lib/shipping';
 import { colors, radius, spacing, typography } from '@/constants/theme';
-import type { Fulfillment, FreightType, ShippingRate } from '@/lib/types';
+import type { Fulfillment, FreightType, PaymentMethod, ShippingRate } from '@/lib/types';
 
 const KNOWN_SERVER_ERRORS: Record<string, TranslationKey> = {
   invalid_name: 'err_invalid_name',
@@ -27,11 +29,14 @@ const KNOWN_SERVER_ERRORS: Record<string, TranslationKey> = {
   address_required: 'err_address_required',
   invalid_freight: 'err_invalid_freight',
   invalid_fulfillment: 'err_invalid_fulfillment',
+  invalid_payment_method: 'err_invalid_payment_method',
 };
 
 const PHONE_PATTERN = /^\+?[0-9 -]{6,20}$/;
 
-type FormErrors = Partial<Record<'name' | 'phone' | 'pickupStore' | 'address' | 'freight', TranslationKey>>;
+type FormErrors = Partial<
+  Record<'name' | 'phone' | 'pickupStore' | 'address' | 'freight' | 'paymentMethod', TranslationKey>
+>;
 
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -47,32 +52,45 @@ export default function CheckoutScreen() {
   const [pickupStore, setPickupStore] = useState('');
   const [address, setAddress] = useState('');
   const [freightType, setFreightType] = useState<FreightType | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qpay');
   const [errors, setErrors] = useState<FormErrors>({});
   const [serverError, setServerError] = useState<TranslationKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [rates, setRates] = useState<ShippingRate[]>([]);
   const [ratesFailed, setRatesFailed] = useState(false);
   const [shippingUnavailable, setShippingUnavailable] = useState(false);
-  const seededRef = useRef(false);
+  const draftSeededRef = useRef(false);
+  const profileSeededRef = useRef(false);
+
+  // Draft restore runs once (local, synchronous). It takes precedence over
+  // profile autofill because it reflects the user's last checkout attempt.
+  useEffect(() => {
+    if (draftSeededRef.current) return;
+    draftSeededRef.current = true;
+    const saved = getGuestDetails();
+    if (saved) {
+      setName(saved.name);
+      setPhone(saved.phone);
+      setFulfillment(saved.fulfillment);
+      setPickupStore(saved.pickupStore);
+      setAddress(saved.address);
+      setFreightType(saved.freightType);
+    }
+  }, []);
+
+  // Contact autofill from the signed-in profile. Profile may arrive after the
+  // first render (auth loads async), so this waits for it but never overwrites
+  // a field the user already typed or that a draft restored.
+  useEffect(() => {
+    if (profileSeededRef.current) return;
+    const autofill = contactAutofillFromProfile(profile);
+    if (!autofill) return;
+    profileSeededRef.current = true;
+    setName((current) => mergeContactAutofill({ name: current, phone: '' }, autofill).name);
+    setPhone((current) => mergeContactAutofill({ name: '', phone: current }, autofill).phone);
+  }, [profile]);
 
   useEffect(() => {
-    // Seed once, before the user types: later profile loads must not
-    // overwrite what the user already entered.
-    if (!seededRef.current) {
-      seededRef.current = true;
-      const saved = getGuestDetails();
-      if (saved) {
-        setName(saved.name);
-        setPhone(saved.phone);
-        setFulfillment(saved.fulfillment);
-        setPickupStore(saved.pickupStore);
-        setAddress(saved.address);
-        setFreightType(saved.freightType);
-      } else if (profile) {
-        setName(profile.full_name);
-        if (profile.phone) setPhone(profile.phone);
-      }
-    }
     fetchShippingRates().then((result) => {
       if (result.error !== null || (result.data ?? []).length === 0) {
         setRatesFailed(true);
@@ -82,7 +100,7 @@ export default function CheckoutScreen() {
       setShippingUnavailable(false);
       setRates(result.data);
     });
-  }, [profile]);
+  }, []);
 
   const lines = useMemo(
     () =>
@@ -132,6 +150,7 @@ export default function CheckoutScreen() {
       if (address.trim().length < 5) next.address = 'err_address_required';
       if (!freightType) next.freight = 'err_freight_required';
     }
+    if (!paymentMethod) next.paymentMethod = 'err_invalid_payment_method';
     return next;
   };
 
@@ -159,6 +178,7 @@ export default function CheckoutScreen() {
       pickupStore: pickupStore.trim(),
       address: address.trim(),
       freightType: fulfillment === 'delivery' ? freightType : null,
+      paymentMethod,
       items,
     });
     setSubmitting(false);
@@ -184,10 +204,10 @@ export default function CheckoutScreen() {
     });
   };
 
-  const freightOptions: { value: FreightType; labelKey: TranslationKey }[] = [
-    { value: 'land', labelKey: 'checkout_land' },
-    { value: 'air', labelKey: 'checkout_air' },
-  ];
+  // Cream-derived shipping methods (lib/shipping.ts): bilingual labels, fee 0
+  // now, pay at arrival. express_land_freight is hidden until the live
+  // place_order RPC gains a matching freight type.
+  const shippingMethods = availableShippingMethods();
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -261,32 +281,39 @@ export default function CheckoutScreen() {
                 />
                 <Text style={styles.label}>{t('checkout_freight')}</Text>
                 <View style={styles.freightRow}>
-                  {freightOptions.map((option) => {
-                    const rate = rates.find((candidate) => candidate.freight_type === option.value);
-                    const selected = freightType === option.value;
+                  {shippingMethods.map((method) => {
+                    const rate = rates.find((candidate) => candidate.freight_type === method.freightType);
+                    const selected = freightType === method.freightType;
+                    // Never show "0 ₮": with pay at arrival the fee is either
+                    // unset (tbc), collected on arrival (default), or a real
+                    // charge the admin configured.
                     const feeText =
                       rate?.fee_mnt === null || rate === undefined
                         ? t('checkout_fee_tbc')
-                        : formatMnt(rate.fee_mnt);
-                    const eta = rate ? (language === 'mn' ? rate.eta_mn : rate.eta_en) : '';
+                        : rate.fee_mnt > 0
+                          ? formatMnt(rate.fee_mnt)
+                          : t('checkout_pay_at_arrival');
                     return (
                       <Pressable
-                        key={option.value}
+                        key={method.id}
                         accessibilityRole="radio"
                         accessibilityState={{ selected }}
-                        onPress={() => setFreightType(option.value)}
+                        onPress={() => setFreightType(method.freightType)}
                         style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
                           styles.freightCard,
                           selected && styles.freightCardSelected,
                           hovered && !selected && styles.freightCardHovered,
                         ]}>
-                        <Text style={styles.freightTitle}>{t(option.labelKey)}</Text>
+                        <Text style={styles.freightTitle}>{methodLabel(method, language)}</Text>
                         <Text style={styles.freightFee}>{feeText}</Text>
-                        {eta ? <Text style={styles.freightEta}>{eta}</Text> : null}
+                        <Text style={styles.freightEta}>{methodEta(method, language)}</Text>
                       </Pressable>
                     );
                   })}
                 </View>
+                <Text style={styles.note}>
+                  {`${t('checkout_price_calculated')} · ${t('checkout_pay_at_arrival')}`}
+                </Text>
                 {shippingUnavailable ? (
                   <Text style={styles.error}>{t('err_shipping_not_configured')}</Text>
                 ) : ratesFailed ? (
@@ -316,10 +343,35 @@ export default function CheckoutScreen() {
                     ? t('err_shipping_not_configured')
                     : shippingFee === null
                       ? t('checkout_fee_tbc')
-                      : formatMnt(shippingFee)}
+                      : shippingFee > 0
+                        ? formatMnt(shippingFee)
+                        : t('checkout_pay_at_arrival')}
               </Text>
             </View>
+            {fulfillment === 'delivery' && !shippingUnavailable ? (
+              <Text style={styles.note}>{t('checkout_pay_at_arrival')}</Text>
+            ) : null}
             <View style={styles.divider} />
+
+        {/* Payment method selection */}
+        <View style={styles.paymentMethodCard}>
+          <Text style={styles.cardTitle}>{t('checkout_payment_method')}</Text>
+          <SegmentedControl<PaymentMethod>
+            options={[
+              { value: 'qpay', label: t('checkout_payment_qpay') },
+              { value: 'google_pay', label: t('checkout_payment_google_pay') },
+            ]}
+            value={paymentMethod}
+            onChange={setPaymentMethod}
+          />
+          <Text style={styles.note}>
+            {t('checkout_payment_qpay_desc')}
+          </Text>
+          <Text style={styles.note}>
+            {t('checkout_payment_google_pay_desc')}
+          </Text>
+        </View>
+
             <View style={styles.summaryRow}>
               <Text style={styles.totalLabel}>{t('checkout_total')}</Text>
               <Text style={styles.totalValue}>{total === null ? t('price_loading') : formatMnt(total)}</Text>
@@ -439,6 +491,14 @@ const styles = StyleSheet.create({
   freightEta: {
     ...typography.bodySmall,
     color: colors.neutral500,
+  },
+  paymentMethodCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral200,
+    padding: spacing.sm,
+    gap: spacing.sm,
   },
   summaryRow: {
     flexDirection: 'row',

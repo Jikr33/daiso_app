@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProductImage } from '@/components/ProductImage';
+import { FavoriteHeart } from '@/components/FavoriteHeart';
 import { useCatalog } from '@/lib/products-store';
 import { inStock, priceMnt } from '@/lib/catalog';
 import { useLanguage } from '@/lib/i18n';
@@ -29,6 +30,15 @@ export function ProductCard({ product, onPress }: ProductCardProps) {
       ]}>
       <View style={styles.imageWrap}>
         <ProductImage category={product.categoryLargeCd} imageUrl={product.image} />
+        {/* DAISO-REWRITE-08: heart toggle, top-right on every card. */}
+        <View style={styles.heartWrap} pointerEvents="box-none">
+          <FavoriteHeart productId={product.product_id} />
+        </View>
+        {product.isNew === 1 && available && (
+          <View style={styles.newBadge}>
+            <Text style={styles.newBadgeText}>NEW</Text>
+          </View>
+        )}
         {!available && (
           <View style={styles.soldOutBadge}>
             <Text style={styles.soldOutText}>{t('out_of_stock')}</Text>
@@ -69,6 +79,11 @@ const styles = StyleSheet.create({
   cardPressed: {
     transform: [{ scale: 0.98 }],
   },
+  heartWrap: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+  },
   imageWrap: {
     aspectRatio: 1,
     backgroundColor: colors.neutral100,
@@ -81,6 +96,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
     paddingVertical: 4,
+  },
+  newBadge: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    backgroundColor: colors.primary,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 4,
+  },
+  newBadgeText: {
+    ...typography.caption,
+    color: colors.white,
   },
   soldOutText: {
     ...typography.caption,

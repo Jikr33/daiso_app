@@ -1,3 +1,5 @@
+import type { Language } from '@/lib/i18n';
+import { isSoldOut } from '@/lib/quantity';
 import type { Product } from '@/lib/types';
 
 export const PAGE_SIZE = 24;
@@ -7,8 +9,10 @@ export function priceMnt(product: Pick<Product, 'price'>, rate: number): number 
   return Math.round(product.price * rate);
 }
 
-export function inStock(product: Pick<Product, 'sold_out'>): boolean {
-  return (product.sold_out ?? 0) === 0;
+/** DAISO-REWRITE-05: stock = explicit sold_out flag OR explicit quantity=0.
+ *  Unknown quantity (null/missing) is still in stock. */
+export function inStock(product: Pick<Product, 'sold_out' | 'quantity'>): boolean {
+  return !isSoldOut(product);
 }
 
 export function canPickup(product: Pick<Product, 'pickupAvailable' | 'onlyPickup'>): boolean {
@@ -50,21 +54,26 @@ export const CATEGORY_NAME_KO: Record<string, string> = {
   NEW: '신상',
 };
 
-/** EN/MN labels supplied by the team; until then the live Korean name is shown. */
-export const CATEGORY_LABELS: Record<string, { en?: string; mn?: string }> = {
-  A: {},
-  B: {},
-  C: {},
-  D: {},
-  E: {},
-  F: {},
-  G: {},
-  H: {},
-  I: {},
-  NEW: {},
+/**
+ * Translated category names (DAISO-APP-CHANGES-2026-12-26). English and
+ * Mongolian are the customer-facing translations of the live Korean names;
+ * Korean reuses CATEGORY_NAME_KO so every language resolves from here and the
+ * fallback-to-code case never happens.
+ */
+export const CATEGORY_LABELS: Record<string, { en: string; mn: string; ko: string }> = {
+  A: { en: 'Tools & Electrical', mn: 'Багаж/Цахилгаан', ko: '공구/전기' },
+  B: { en: 'Leisure & Hobby', mn: 'Амралт/Хобби', ko: '레저/취미' },
+  C: { en: 'Stationery & Fancy', mn: 'Бичиг хэрэг/Пэнси', ko: '문구/팬시' },
+  D: { en: 'Beauty & Personal Care', mn: 'Гоо сайхан/Хувийн арчилгаа', ko: '뷰티/퍼스널케어' },
+  E: { en: 'Storage & Organization', mn: 'Хадгалалт/Эрэмбэ', ko: '수납/정리' },
+  F: { en: 'Food & Beverages', mn: 'Хүнс/Ундаа', ko: '식품/음료' },
+  G: { en: 'Bath & Cleaning', mn: 'Угаалгуур/Цэвэрлэгээ', ko: '욕실/청소' },
+  H: { en: 'Interior & Decor', mn: 'Интерьер/Декор', ko: '인테리어/소품' },
+  I: { en: 'Cooking & Dining', mn: 'Хоол хийх/Хооллолт', ko: '조리/식사' },
+  NEW: { en: 'New', mn: 'Шинэ', ko: '신상' },
 };
 
-export function categoryLabel(code: string, language: 'en' | 'mn', nameKo?: string): string {
+export function categoryLabel(code: string, language: Language, nameKo?: string): string {
   const labels = CATEGORY_LABELS[code];
   const translated = labels ? labels[language] : undefined;
   if (translated) return translated;

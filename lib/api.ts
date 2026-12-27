@@ -1,5 +1,17 @@
 import { supabase } from '@/lib/supabase';
 import { buildPlaceOrderItems } from '@/lib/commerce';
+import { deviceIdForOrders, type IdentityInput } from '@/lib/identity';
+import {
+  hasUsableOrdersCache,
+  isOrdersCacheFresh,
+  isRpcMissing,
+  MY_ORDER_STATUSES,
+  mergeOrdersById,
+  ordersIdentityKey,
+  parseGetMyOrdersRow,
+  parseGetMyOrdersRows,
+  type OrdersCache,
+} from '@/lib/orders';
 import type {
   Address,
   AddressInput,
@@ -33,6 +45,8 @@ export async function fetchExchangeRate(): Promise<ApiResult<number | null>> {
 
 let shippingRatesCache: ShippingRate[] | null = null;
 let paymentSettingsCache: Record<string, string> | null = null;
+// Cache keyed by identity (user/guest) so identities never leak into each other.
+let myOrdersCache: { key: string; cache: OrdersCache } | null = null;
 
 export function invalidateShippingRates(): void {
   shippingRatesCache = null;
@@ -40,6 +54,11 @@ export function invalidateShippingRates(): void {
 
 export function invalidatePaymentSettings(): void {
   paymentSettingsCache = null;
+}
+
+/** Clear the cached orders list so the next refresh re-fetches from the server. */
+export function invalidateMyOrders(): void {
+  myOrdersCache = null;
 }
 
 const RELATION_MISSING = /could not find the table|PGRST205|relation .* does not exist/i;
@@ -88,6 +107,7 @@ export type PlaceOrderInput = {
   pickupStore: string;
   address: string;
   freightType: FreightType | null;
+  paymentMethod: PaymentMethod;
   items: CartItem[];
 };
 
@@ -100,6 +120,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ApiResult<Plac
     p_address: input.address,
     p_freight_type: input.freightType ?? '',
     p_items: buildPlaceOrderItems(input.items),
+    p_payment_method: input.paymentMethod,
   });
   if (error) return { data: null, error: error.message };
   if (!isPlacedOrder(data)) return { data: null, error: 'invalid_response' };
@@ -164,15 +185,73 @@ export async function saveProfile(input: SaveProfileInput): Promise<ApiResult<tr
   return { data: true, error: null };
 }
 
-export async function fetchMyOrders(): Promise<ApiResult<MyOrder[]>> {
+export type MyOrdersResult =
+  | { data: MyOrder[]; error: null; stale: boolean }
+  | { data: null; error: string; stale: false };
+
+export async function fetchMyOrders(
+  identity: IdentityInput,
+  force: boolean = false,
+): Promise<MyOrdersResult> {
+  const now = Date.now();
+  const key = ordersIdentityKey(identity);
+  const sameIdentityCache =
+    myOrdersCache && myOrdersCache.key === key ? myOrdersCache.cache : null;
+
+  if (!force && isOrdersCacheFresh(sameIdentityCache, now)) {
+    return { data: sameIdentityCache!.data, error: null, stale: false };
+  }
+
+  const deviceId = deviceIdForOrders(identity.userId, identity.guestId);
+
+  // Prefer the get_my_orders RPC (covers both signed-in and guest orders via
+  // device_id). Falls back to the plain orders table select when the RPC is
+  // not deployed yet, so pre-migration behaviour is unchanged.
+  const { data: rpcData, error: rpcError } = await supabase.rpc('get_my_orders', {
+    p_device_id: deviceId,
+    p_statuses: MY_ORDER_STATUSES,
+  });
+
+  if (!rpcError) {
+    const remote = parseGetMyOrdersRows(rpcData ?? []);
+    // Remote is authoritative; merge keeps any local-only rows stable while
+    // preferring server status (mergeOrdersById: remote wins).
+    const orders = sameIdentityCache
+      ? mergeOrdersById(remote, sameIdentityCache.data)
+      : remote;
+    myOrdersCache = { key, cache: { savedAt: now, data: orders } };
+    return { data: orders, error: null, stale: false };
+  }
+
+  // RPC missing pre-migration: degrade to the public orders table select.
+  // This only returns signed-in orders (guest device_id column doesn't exist
+  // yet), which is the best available behaviour until the migration applies.
+  if (!isRpcMissing(rpcError)) {
+    if (hasUsableOrdersCache(sameIdentityCache)) {
+      // Network/RPC error but we have stale cache: show it with stale flag.
+      return { data: sameIdentityCache.data, error: null, stale: true };
+    }
+    return { data: null, error: rpcError.message, stale: false };
+  }
+
   const { data, error } = await supabase
     .from('orders')
     .select(
       'order_number, status, fulfillment, total_mnt, created_at, order_items(product_name, image_url, unit_price_mnt, quantity, line_total_mnt)',
     )
     .order('created_at', { ascending: false });
-  if (error) return { data: null, error: CATALOG_ERROR };
-  return { data: (data ?? []) as MyOrder[], error: null };
+  if (error) {
+    if (hasUsableOrdersCache(sameIdentityCache)) {
+      return { data: sameIdentityCache.data, error: null, stale: true };
+    }
+    return { data: null, error: CATALOG_ERROR, stale: false };
+  }
+  const remote = (data ?? [])
+    .map((row: unknown) => parseGetMyOrdersRow(row))
+    .filter((o): o is MyOrder => o !== null);
+  const orders = sameIdentityCache ? mergeOrdersById(remote, sameIdentityCache.data) : remote;
+  myOrdersCache = { key, cache: { savedAt: now, data: orders } };
+  return { data: orders, error: null, stale: false };
 }
 
 export type ReportPaymentInput = {

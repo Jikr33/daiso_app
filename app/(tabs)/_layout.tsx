@@ -1,6 +1,7 @@
 import { Tabs, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { Home, LayoutGrid, ShoppingBag, UserRound } from 'lucide-react-native';
+import { useIsDesktopLayout } from '@/components/LayoutHeader';
 import { useAuth } from '@/lib/auth';
 import { useCart } from '@/lib/cart';
 import { useLanguage } from '@/lib/i18n';
@@ -11,6 +12,7 @@ export default function TabLayout() {
   const { itemCount } = useCart();
   const router = useRouter();
   const { profile, loading } = useAuth();
+  const isDesktop = useIsDesktopLayout();
 
   // Google sign-in can return without a phone number; the profile screen
   // fills it in. This makes app/complete-profile.tsx reachable.
@@ -19,7 +21,6 @@ export default function TabLayout() {
       router.replace('/complete-profile');
     }
   }, [loading, profile, router]);
-
 
   return (
     <Tabs
@@ -35,7 +36,10 @@ export default function TabLayout() {
           fontFamily: fonts.semibold,
           fontSize: 12,
         },
-      }}>
+      }}
+      // From 1024px the top navbar carries Home, Shop, Cart and Account, so
+      // the bottom tab bar is hidden and the content fills the width.
+      tabBar={isDesktop ? () => null : undefined}>
       <Tabs.Screen
         name="index"
         options={{

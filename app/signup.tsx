@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -7,19 +7,22 @@ import { SegmentedControl } from '@/components/SegmentedControl';
 import { TextLink } from '@/components/TextLink';
 import { BackLink, ScreenTitle, TopBar } from '@/components/ScreenHeader';
 import { useAuth, signInWithGoogle, signUpWithEmail, signUpWithPhone } from '@/lib/auth';
+import {
+  resolvePostAuthRedirect,
+  signupDetailsFromForm,
+  validateSignupForm,
+  type SignupMethod,
+} from '@/lib/signup-form';
 import { useLanguage, type TranslationKey } from '@/lib/i18n';
 import { colors, radius, spacing, typography } from '@/constants/theme';
 
-type Method = 'phone' | 'email';
-
-const PHONE_PATTERN = /^\+?[0-9 -]{6,20}$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export default function SignupScreen() {
   const router = useRouter();
+  // Optional ?redirect=/path returns the user to the page they came from.
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { t } = useLanguage();
   const { refreshProfile } = useAuth();
-  const [method, setMethod] = useState<Method>('phone');
+  const [method, setMethod] = useState<SignupMethod>('phone');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -29,35 +32,24 @@ export default function SignupScreen() {
 
   const submit = async () => {
     setError(null);
-    const trimmedName = name.trim();
-    const trimmedPhone = phone.trim();
-    const trimmedEmail = email.trim();
-    if (trimmedName.length === 0) return setError('err_name_required');
-    if (!PHONE_PATTERN.test(trimmedPhone)) return setError('err_phone_required');
-    if (method === 'email' && !EMAIL_PATTERN.test(trimmedEmail)) return setError('auth_err_email');
-    if (method === 'phone' && trimmedEmail.length > 0 && !EMAIL_PATTERN.test(trimmedEmail)) {
-      return setError('auth_err_email');
-    }
-    if (password.length < 6) return setError('auth_err_password');
+    const form = { method, name, phone, email, password };
+    const validation = validateSignupForm(form);
+    if (!validation.ok) return setError(validation.errorKey);
 
-    const details = {
-      fullName: trimmedName,
-      phone: trimmedPhone,
-      contactEmail: trimmedEmail.length > 0 ? trimmedEmail : null,
-    };
+    const details = signupDetailsFromForm(form);
 
     setSubmitting(true);
     const result =
       method === 'phone'
         ? await signUpWithPhone(details, password)
-        : await signUpWithEmail(trimmedEmail, details, password);
+        : await signUpWithEmail(details.contactEmail ?? '', details, password);
     if (result.error) {
       setSubmitting(false);
       return setError(result.error);
     }
     await refreshProfile();
     setSubmitting(false);
-    router.replace('/(tabs)/account');
+    router.replace(resolvePostAuthRedirect(redirect) as Parameters<typeof router.replace>[0]);
   };
 
   const continueWithGoogle = async () => {
@@ -74,7 +66,7 @@ export default function SignupScreen() {
         <ScreenTitle title={t('signup_title')} subtitle={t('signup_subtitle')} />
 
         <View style={styles.card}>
-          <SegmentedControl<Method>
+          <SegmentedControl<SignupMethod>
             options={[
               { value: 'phone', label: t('auth_method_phone') },
               { value: 'email', label: t('auth_method_email') },

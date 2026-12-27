@@ -136,7 +136,8 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="search"
           accessibilityLabel={t('search_title')}
-          onPress={() => router.push('/search')}
+          // DAISO-REWRITE-09: search happens in the shop page now.
+          onPress={() => router.push('/shop')}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
             styles.searchBar,
             hovered && styles.searchBarHovered,
